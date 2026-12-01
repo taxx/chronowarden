@@ -115,7 +115,7 @@ test.describe.serial('ChronoWarden web', () => {
     await page.getByRole('button', { name: 'Cancel' }).click();
   });
 
-  test('signs in and runs a day', async ({ page }) => {
+  test('signs in and runs a day with non-work segments', async ({ page }) => {
     await page.goto('/');
     await signIn(page);
 
@@ -123,6 +123,25 @@ test.describe.serial('ChronoWarden web', () => {
     // The start dialog opens with the same label; submit it.
     await page.getByRole('button', { name: 'Start Day' }).last().click();
     await expect(page.getByText('Leave time')).toBeVisible();
+
+    const nonWork = page.getByTestId('non-work-section');
+    await expect(nonWork.getByText('No non-work segments yet')).toBeVisible();
+
+    // First segment: start, then stop.
+    await nonWork.getByRole('button', { name: 'Start' }).click();
+    await expect(nonWork.getByRole('button', { name: 'Stop' })).toBeVisible();
+    await nonWork.getByRole('button', { name: 'Stop' }).click();
+    await expect(nonWork.getByRole('button', { name: 'Start' })).toBeVisible();
+    await expect(nonWork.locator('li')).toHaveCount(1);
+
+    // Second segment: add one manually and give it a note.
+    await nonWork.getByRole('button', { name: 'Add segment' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Minutes').fill('25');
+    await dialog.getByPlaceholder('Optional note...').fill('School run');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(nonWork.locator('li')).toHaveCount(2);
+    await expect(nonWork.getByText('School run')).toBeVisible();
 
     await page.getByRole('button', { name: 'Stop Day' }).first().click();
     await page.getByRole('button', { name: 'Stop Day' }).last().click();

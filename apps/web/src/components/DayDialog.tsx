@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { useT } from '../i18n';
 import { toDateStr } from '../lib/date';
 import type { TimeLog } from '../lib/domain/time-log';
+import { nonWorkTotalMinutes } from '../lib/domain/time-log';
 import {
   defaultOverheadMinutes,
   findPresetForLog,
@@ -138,7 +139,7 @@ export function DayDialog({
         endTime: (initial?.endTime ?? '').slice(0, 5),
         expectedMinutes: String(initial?.expectedMinutes ?? defaultExpectedMinutes),
         lunchMinutes: String(initial?.lunchMinutes ?? defaultLunchMinutes),
-        nonWorkMinutes: String(initial?.nonWorkMinutes ?? 0),
+        nonWorkMinutes: String(initial ? nonWorkTotalMinutes(initial) : 0),
         note: initial?.note ?? '',
         presetId: preset?.id ?? '',
         morningOverheadMinutes: String(initial?.morningOverheadMinutes ?? preset?.morningOverheadMinutes ?? 0),

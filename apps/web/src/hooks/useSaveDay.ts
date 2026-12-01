@@ -1,5 +1,11 @@
 import type { DayFormValues } from '../components/DayDialog';
-import { calculateOvertimeMinutes, copyWithTimeLog, type TimeLog } from '../lib/domain/time-log';
+import {
+  calculateOvertimeMinutes,
+  copyWithTimeLog,
+  nonWorkSegmentsToJson,
+  withNonWorkTotal,
+  type TimeLog,
+} from '../lib/domain/time-log';
 import { useCreateTimeLog, useUpdateTimeLog } from '../queries/time-logs';
 
 /**
@@ -20,12 +26,11 @@ export function useSaveDay() {
 
     if (existing?.id) {
       const endTime = values.endTime || null;
-      const next = copyWithTimeLog(existing, {
+      const next = copyWithTimeLog(withNonWorkTotal(existing, values.nonWorkMinutes), {
         startTime: values.startTime,
         endTime,
         expectedMinutes: values.expectedMinutes,
         lunchMinutes: values.lunchMinutes,
-        nonWorkMinutes: values.nonWorkMinutes,
         note: values.note,
         ...commute,
       });
@@ -36,7 +41,9 @@ export function useSaveDay() {
           end_time: endTime,
           expected_minutes: values.expectedMinutes,
           lunch_minutes: values.lunchMinutes,
-          non_work_minutes: values.nonWorkMinutes,
+          non_work_minutes: next.nonWorkMinutes,
+          non_work_started_at: next.nonWorkStartedAt ?? null,
+          non_work_segments: nonWorkSegmentsToJson(next.nonWorkSegments ?? []),
           note: values.note,
           morning_overhead_minutes: values.morningOverheadMinutes,
           morning_productive_commute_minutes: values.morningProductiveCommuteMinutes,
@@ -48,18 +55,21 @@ export function useSaveDay() {
       return;
     }
 
-    const log: TimeLog = {
-      date: values.date,
-      startTime: values.startTime,
-      endTime: values.endTime || null,
-      expectedMinutes: values.expectedMinutes,
-      lunchMinutes: values.lunchMinutes,
-      nonWorkMinutes: values.nonWorkMinutes,
-      flexMinutes: 0,
-      ...commute,
-      overtimeMinutes: 0,
-      note: values.note,
-    };
+    const log = withNonWorkTotal(
+      {
+        date: values.date,
+        startTime: values.startTime,
+        endTime: values.endTime || null,
+        expectedMinutes: values.expectedMinutes,
+        lunchMinutes: values.lunchMinutes,
+        nonWorkMinutes: 0,
+        flexMinutes: 0,
+        ...commute,
+        overtimeMinutes: 0,
+        note: values.note,
+      },
+      values.nonWorkMinutes,
+    );
     await createLog.mutateAsync({ ...log, overtimeMinutes: calculateOvertimeMinutes(log) });
   }
 

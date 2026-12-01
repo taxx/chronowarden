@@ -10,7 +10,8 @@ const ROWS = [
   ['lunch_minutes', '45'],
   ['productive_commute_minutes', '30'],
   ['note', 'Free text (quoted if it contains a comma)'],
-  ['non_work_minutes', 'Errands — optional, last column'],
+  ['non_work_minutes', 'Errands total — optional'],
+  ['non_work_segments', 'JSON array of {start, end, minutes, note} — optional'],
 ];
 
 export function CsvFormatGuide({ open, onClose }: { open: boolean; onClose: () => void }) {

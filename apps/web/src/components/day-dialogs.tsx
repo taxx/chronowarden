@@ -1,9 +1,12 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 
 import { useT } from '../i18n';
+import { formatClock } from '../lib/date';
+import { segmentMinutes, type NonWorkSegment } from '../lib/domain/time-log';
 import type { TravelPreset } from '../lib/domain/travel-preset';
 import { CommuteSummary } from './CommuteSummary';
 import { MinutesSliderField } from './MinutesSliderField';
@@ -262,7 +265,6 @@ export function StartDayDialog({
 export interface StopDayValues {
   endTime: string;
   lunchMinutes: number;
-  nonWorkMinutes: number;
   note: string;
 }
 
@@ -270,7 +272,6 @@ function makeStopSchema(t: (key: string) => string) {
   return z.object({
     endTime: z.string().min(1, t('Required')),
     lunchMinutes: numberField(t),
-    nonWorkMinutes: numberField(t),
     note: z.string(),
   });
 }
@@ -279,9 +280,7 @@ export function StopDayDialog({
   open,
   onClose,
   lunchMinutes,
-  nonWorkMinutes,
   note,
-  showNonWork,
   busy,
   sliderStep = 5,
   onSubmit,
@@ -289,9 +288,7 @@ export function StopDayDialog({
   open: boolean;
   onClose: () => void;
   lunchMinutes: number;
-  nonWorkMinutes: number;
   note: string;
-  showNonWork: boolean;
   busy?: boolean;
   sliderStep?: number;
   onSubmit: (values: StopDayValues) => void;
@@ -302,7 +299,6 @@ export function StopDayDialog({
     defaultValues: {
       endTime: '16:00',
       lunchMinutes: String(lunchMinutes),
-      nonWorkMinutes: String(nonWorkMinutes),
       note,
     },
   });
@@ -313,16 +309,14 @@ export function StopDayDialog({
     form.reset({
       endTime: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
       lunchMinutes: String(lunchMinutes),
-      nonWorkMinutes: String(nonWorkMinutes),
       note,
     });
-  }, [open, lunchMinutes, nonWorkMinutes, note, form]);
+  }, [open, lunchMinutes, note, form]);
 
   const submit = form.handleSubmit((values) =>
     onSubmit({
       endTime: values.endTime,
       lunchMinutes: Number(values.lunchMinutes) || 0,
-      nonWorkMinutes: Number(values.nonWorkMinutes) || 0,
       note: values.note,
     }),
   );
@@ -365,14 +359,6 @@ export function StopDayDialog({
             label={t('Lunch minutes')}
             step={sliderStep}
           />
-          {showNonWork ? (
-            <MinutesSliderField
-              control={form.control}
-              name="nonWorkMinutes"
-              label={t('Non-work minutes')}
-              step={sliderStep}
-            />
-          ) : null}
           <div className="sm:col-span-2">
             <FormField
               control={form.control}
@@ -390,6 +376,117 @@ export function StopDayDialog({
           </div>
         </form>
       </Form>
+    </Modal>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Non-work segment                                                           */
+/* -------------------------------------------------------------------------- */
+
+export interface NonWorkSegmentValues {
+  /** "HH:MM" or empty for a duration-only segment. */
+  startTime: string;
+  /** "HH:MM" or empty while the segment is still running. */
+  endTime: string;
+  /** Used when neither start nor end is set. */
+  minutes: number;
+  note: string;
+}
+
+/**
+ * Add or edit a single non-work segment. A segment with a start time is
+ * "timed"; one without is a manual duration. The note can be edited here too.
+ */
+export function NonWorkSegmentDialog({
+  open,
+  onClose,
+  initial,
+  busy,
+  onSubmit,
+  onDelete,
+}: {
+  open: boolean;
+  onClose: () => void;
+  initial: NonWorkSegment | null;
+  busy?: boolean;
+  onSubmit: (values: NonWorkSegmentValues) => void;
+  onDelete?: () => void;
+}) {
+  const t = useT();
+  const [startTime, setStartTime] = useState('');
+  const [endTime, setEndTime] = useState('');
+  const [minutes, setMinutes] = useState('0');
+  const [note, setNote] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    setStartTime(initial?.start ? formatClock(new Date(initial.start)) : '');
+    setEndTime(initial?.end ? formatClock(new Date(initial.end)) : '');
+    setMinutes(String(initial ? segmentMinutes(initial) : 0));
+    setNote(initial?.note ?? '');
+  }, [open, initial]);
+
+  const timed = startTime !== '';
+  const submit = () =>
+    onSubmit({
+      startTime,
+      endTime,
+      minutes: Number(minutes) || 0,
+      note,
+    });
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={initial ? t('Edit non-work segment') : t('Add non-work segment')}
+      footer={
+        <div className="flex w-full items-center justify-between gap-2">
+          {onDelete ? (
+            <Button variant="ghost" className="text-destructive" onClick={onDelete}>
+              <Trash2 className="h-4 w-4" />
+              {t('Delete')}
+            </Button>
+          ) : (
+            <span />
+          )}
+          <div className="flex gap-2">
+            <Button variant="ghost" onClick={onClose}>
+              {t('Cancel')}
+            </Button>
+            <Button onClick={submit} disabled={busy}>
+              {t('Save')}
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="grid gap-1.5 text-sm font-medium">
+          {t('Start time')}
+          <TimePicker value={startTime} onChange={setStartTime} placeholder={t('No start time')} />
+        </label>
+        <label className="grid gap-1.5 text-sm font-medium">
+          {t('End time')}
+          <TimePicker value={endTime} onChange={setEndTime} placeholder={t('Still running')} />
+        </label>
+        {!timed ? (
+          <label className="grid gap-1.5 text-sm font-medium">
+            {t('Minutes')}
+            <Input
+              type="number"
+              inputMode="numeric"
+              value={minutes}
+              onChange={(event) => setMinutes(event.target.value)}
+            />
+          </label>
+        ) : null}
+        <label className="grid gap-1.5 text-sm font-medium sm:col-span-2">
+          {t('Note')}
+          <Textarea placeholder={t('Optional note...')} value={note} onChange={(event) => setNote(event.target.value)} />
+        </label>
+      </div>
     </Modal>
   );
 }

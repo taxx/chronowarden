@@ -1,16 +1,17 @@
-import { overheadMinutes, productiveCommuteMinutes, type TimeLog } from './time-log';
+import { nonWorkSegmentsFromJson, overheadMinutes, productiveCommuteMinutes, segmentIsRunning, segmentMinutes, type NonWorkSegment, type TimeLog } from './time-log';
 
 /**
  * CSV export / import for time logs.
  *
  * Ported from the Flutter client (`csv_export.dart` / `csv_import.dart`) so the
- * format stays compatible: `non_work_minutes` is the last column, so older CSVs
- * (without it) still import.
+ * format stays compatible: `non_work_minutes` is the second-to-last column and
+ * `non_work_segments` is an optional trailing JSON column, so older CSVs
+ * (without either) still import.
  */
 
 export function timeLogsToCsv(logs: TimeLog[]): string {
   const lines = [
-    'date,start_time,end_time,expected_minutes,overhead_minutes,lunch_minutes,productive_commute_minutes,note,non_work_minutes',
+    'date,start_time,end_time,expected_minutes,overhead_minutes,lunch_minutes,productive_commute_minutes,note,non_work_minutes,non_work_segments',
   ];
   for (const log of logs) {
     lines.push(
@@ -24,10 +25,24 @@ export function timeLogsToCsv(logs: TimeLog[]): string {
         productiveCommuteMinutes(log),
         csvEscape(log.note ?? ''),
         log.nonWorkMinutes,
+        csvEscape(serializeSegments(log.nonWorkSegments ?? [])),
       ].join(','),
     );
   }
   return `${lines.join('\n')}\n`;
+}
+
+/** JSON-encode segments for the optional `non_work_segments` column (empty when none). */
+function serializeSegments(segments: NonWorkSegment[]): string {
+  if (segments.length === 0) return '';
+  return JSON.stringify(
+    segments.map((segment) => ({
+      start: segment.start,
+      end: segment.end,
+      minutes: segmentIsRunning(segment) ? 0 : segmentMinutes(segment),
+      note: segment.note ?? null,
+    })),
+  );
 }
 
 function csvEscape(value: string): string {
@@ -46,6 +61,16 @@ export interface ImportResult {
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^\d{2}:\d{2}:\d{2}$/;
 
+/** Parse the optional JSON `non_work_segments` column; ignore anything malformed. */
+function parseSegments(raw: string): NonWorkSegment[] {
+  if (!raw) return [];
+  try {
+    return nonWorkSegmentsFromJson(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
 function parseIntOrNull(value: string): number | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
@@ -54,14 +79,20 @@ function parseIntOrNull(value: string): number | null {
   return parsed;
 }
 
-/** Split a CSV line on commas, honouring quoted fields. */
+/** Split a CSV line on commas, honouring quoted fields and doubled quotes. */
 function splitFields(line: string): string[] {
   const fields: string[] = [];
   let current = '';
   let inQuotes = false;
-  for (const ch of line) {
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]!;
     if (ch === '"') {
-      inQuotes = !inQuotes;
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
     } else if (ch === ',' && !inQuotes) {
       fields.push(current);
       current = '';
@@ -103,6 +134,7 @@ export function parseCsvTimeLogs(csv: string, existingDates: Set<string> = new S
     const commuteStr = (fields[6] ?? '').trim();
     const note = (fields[7] ?? '').trim();
     const nonWorkStr = (fields[8] ?? '').trim();
+    const segmentsStr = (fields[9] ?? '').trim();
 
     if (!DATE_RE.test(date)) {
       errors.push(`Line ${i + 1}: Invalid date format "${date}" — expected YYYY-MM-DD`);
@@ -134,8 +166,17 @@ export function parseCsvTimeLogs(csv: string, existingDates: Set<string> = new S
     }
 
     const lunch = parseIntOrNull(lunchStr) ?? 0;
-    const nonWork = parseIntOrNull(nonWorkStr) ?? 0;
     const totalProductive = parseIntOrNull(commuteStr) ?? 0;
+
+    // Prefer the explicit segment list when present; otherwise treat the total
+    // as a single duration-only segment (legacy CSVs).
+    const segments = parseSegments(segmentsStr);
+    const nonWork =
+      segments.length > 0
+        ? segments
+            .filter((segment) => !segmentIsRunning(segment))
+            .reduce((sum, segment) => sum + segmentMinutes(segment), 0)
+        : (parseIntOrNull(nonWorkStr) ?? 0);
 
     // Legacy CSV carries totals; split them 50/50 per direction.
     const morningOverhead = Math.trunc(overhead / 2);
@@ -148,6 +189,7 @@ export function parseCsvTimeLogs(csv: string, existingDates: Set<string> = new S
       expectedMinutes: expected,
       lunchMinutes: lunch,
       nonWorkMinutes: nonWork,
+      nonWorkSegments: segments,
       flexMinutes: 0,
       morningOverheadMinutes: morningOverhead,
       morningProductiveCommuteMinutes: morningProductive,

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { leaveTimeWithBreaks } from '../lib/domain/time-log';
+import { leaveTimeWithBreaks, nonWorkTotalMinutes } from '../lib/domain/time-log';
 import { useTodayLog } from '../queries/time-logs';
 import { useNotificationsStore } from '../state/notifications';
 
@@ -55,10 +55,7 @@ export function NotificationWatcher() {
       today.lunchStartedAt != null
         ? Math.max(today.lunchMinutes, minutesSince(today.lunchStartedAt, now))
         : today.lunchMinutes;
-    const nonWorkActive =
-      today.nonWorkStartedAt != null
-        ? Math.max(today.nonWorkMinutes, minutesSince(today.nonWorkStartedAt, now))
-        : today.nonWorkMinutes;
+    const nonWorkActive = nonWorkTotalMinutes(today, now);
 
     const leave = leaveTimeWithBreaks(today, {
       lunchMinutes: lunchActive,

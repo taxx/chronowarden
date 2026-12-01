@@ -158,4 +158,106 @@ describe('MyDayPage', () => {
     render(<MyDayPage />);
     expect(screen.getByText('+15 min')).toBeTruthy();
   });
+
+  test('starts a new non-work segment', async () => {
+    mocked.useTodayLog.mockReturnValue({ data: baseLog, isLoading: false } as never);
+    const mutateAsync = vi.fn().mockResolvedValue({});
+    mocked.useUpdateTimeLog.mockReturnValue({ mutateAsync, isPending: false } as never);
+
+    render(<MyDayPage />);
+    const starts = screen.getAllByRole('button', { name: 'Start' });
+    await userEvent.click(starts[starts.length - 1]!);
+
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+    const fields = mutateAsync.mock.calls[0]![0].fields as Record<string, unknown>;
+    expect(typeof fields['non_work_started_at']).toBe('string');
+    expect(fields['non_work_segments']).toHaveLength(1);
+  });
+
+  test('stopping non-work keeps earlier segments and accumulates', async () => {
+    const runningLog: TimeLog = {
+      ...baseLog,
+      nonWorkMinutes: 30,
+      nonWorkStartedAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+      nonWorkSegments: [
+        {
+          id: 'a',
+          start: '2026-01-15T09:00:00.000Z',
+          end: '2026-01-15T09:30:00.000Z',
+          minutes: 30,
+          note: null,
+        },
+        {
+          id: 'b',
+          start: new Date(Date.now() - 10 * 60_000).toISOString(),
+          end: null,
+          minutes: 0,
+          note: null,
+        },
+      ],
+    };
+    mocked.useTodayLog.mockReturnValue({ data: runningLog, isLoading: false } as never);
+    const mutateAsync = vi.fn().mockResolvedValue({});
+    mocked.useUpdateTimeLog.mockReturnValue({ mutateAsync, isPending: false } as never);
+
+    render(<MyDayPage />);
+    await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
+
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+    const fields = mutateAsync.mock.calls[0]![0].fields as Record<string, unknown>;
+    const segments = fields['non_work_segments'] as { end: string | null }[];
+    expect(segments).toHaveLength(2);
+    expect(segments[1]!.end).not.toBeNull();
+    expect(fields['non_work_started_at']).toBeNull();
+    expect(fields['non_work_minutes'] as number).toBeGreaterThanOrEqual(30);
+  });
+
+  test('adds a note to a single segment', async () => {
+    const notedLog: TimeLog = {
+      ...baseLog,
+      nonWorkMinutes: 30,
+      nonWorkSegments: [
+        {
+          id: 'a',
+          start: '2026-01-15T09:00:00.000Z',
+          end: '2026-01-15T09:30:00.000Z',
+          minutes: 30,
+          note: null,
+        },
+      ],
+    };
+    mocked.useTodayLog.mockReturnValue({ data: notedLog, isLoading: false } as never);
+    const mutateAsync = vi.fn().mockResolvedValue({});
+    mocked.useUpdateTimeLog.mockReturnValue({ mutateAsync, isPending: false } as never);
+
+    render(<MyDayPage />);
+    await userEvent.click(screen.getByLabelText('Note'));
+    await userEvent.type(screen.getByPlaceholderText('Optional note...'), 'Bank errand');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+    const fields = mutateAsync.mock.calls[0]![0].fields as Record<string, unknown>;
+    const segments = fields['non_work_segments'] as { note: string | null }[];
+    expect(segments[0]!.note).toBe('Bank errand');
+  });
+
+  test('adds a manual non-work segment', async () => {
+    mocked.useTodayLog.mockReturnValue({ data: baseLog, isLoading: false } as never);
+    const mutateAsync = vi.fn().mockResolvedValue({});
+    mocked.useUpdateTimeLog.mockReturnValue({ mutateAsync, isPending: false } as never);
+
+    render(<MyDayPage />);
+    await userEvent.click(screen.getByRole('button', { name: 'Add segment' }));
+    const minutes = screen.getByLabelText('Minutes');
+    await userEvent.clear(minutes);
+    await userEvent.type(minutes, '25');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));
+    const fields = mutateAsync.mock.calls[0]![0].fields as Record<string, unknown>;
+    const segments = fields['non_work_segments'] as { start: null; minutes: number }[];
+    expect(segments).toHaveLength(1);
+    expect(segments[0]!.minutes).toBe(25);
+    expect(fields['non_work_minutes']).toBe(25);
+  });
 });

@@ -1,8 +1,18 @@
 import { useState, type ReactNode } from 'react';
-import { Briefcase, Coffee, NotebookPen, Pencil, Play, Route, Square, Trash2 } from 'lucide-react';
+import { Briefcase, Coffee, NotebookPen, Pencil, Play, Plus, Route, Square, Trash2 } from 'lucide-react';
 
 import { DayDialog, type DayFormValues } from '../components/DayDialog';
-import { CommuteDialog, MinutesDialog, NoteDialog, StartDayDialog, StopDayDialog, type StartDayValues, type StopDayValues } from '../components/day-dialogs';
+import {
+  CommuteDialog,
+  MinutesDialog,
+  NonWorkSegmentDialog,
+  NoteDialog,
+  StartDayDialog,
+  StopDayDialog,
+  type NonWorkSegmentValues,
+  type StartDayValues,
+  type StopDayValues,
+} from '../components/day-dialogs';
 import { MyDayTransitCard } from '../components/MyDayTransitCard';
 import { Badge, Button, Card, CardContent, CardHeader, ConfirmDialog } from '../components/ui';
 import { useNow } from '../hooks/useNow';
@@ -11,10 +21,25 @@ import { formatClock, toDateStr } from '../lib/date';
 import type { TravelPreset } from '../lib/domain/travel-preset';
 import {
   calculateOvertimeMinutes,
+  combineDateAndTime,
   copyWithTimeLog,
+  deleteNonWorkSegment,
   leaveTimeWithBreaks,
+  newNonWorkSegmentId,
+  nonWorkSegmentsOf,
+  nonWorkSegmentsToJson,
+  nonWorkTotalMinutes,
   overheadMinutes,
   productiveCommuteMinutes,
+  runningNonWorkSegment,
+  segmentIsRunning,
+  segmentMinutes,
+  startNonWorkSegment,
+  stopNonWorkSegment,
+  updateNonWorkSegment,
+  withNonWorkSegments,
+  withNonWorkTotal,
+  type NonWorkSegment,
   type TimeLog,
 } from '../lib/domain/time-log';
 import { expectedMinutesForDate, type WorkConfig } from '../lib/domain/work-config';
@@ -61,17 +86,7 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: str
   );
 }
 
-type DialogKind =
-  | null
-  | 'start'
-  | 'stop'
-  | 'lunch'
-  | 'nonwork'
-  | 'flex'
-  | 'note'
-  | 'commute'
-  | 'edit'
-  | 'delete';
+type DialogKind = null | 'start' | 'stop' | 'lunch' | 'flex' | 'note' | 'commute' | 'edit' | 'delete';
 
 export function MyDayPage() {
   const t = useT();
@@ -89,6 +104,9 @@ export function MyDayPage() {
   const pushToast = useToastStore((state) => state.push);
 
   const [dialog, setDialog] = useState<DialogKind>(null);
+  const [segmentDialog, setSegmentDialog] = useState<{ id: string | null } | null>(null);
+  const [noteSegmentId, setNoteSegmentId] = useState<string | null>(null);
+  const [deleteSegmentId, setDeleteSegmentId] = useState<string | null>(null);
   const [selectedPresetId, setSelectedPresetId] = useState(() => getLastPresetId());
 
   const today = todayQuery.data ?? null;
@@ -104,13 +122,11 @@ export function MyDayPage() {
     today?.lunchStartedAt != null
       ? Math.max(today.lunchMinutes, minutesSince(today.lunchStartedAt, now))
       : (today?.lunchMinutes ?? 0);
-  const nonWorkActive =
-    today?.nonWorkStartedAt != null
-      ? Math.max(today.nonWorkMinutes, minutesSince(today.nonWorkStartedAt, now))
-      : (today?.nonWorkMinutes ?? 0);
+  const segments = today ? nonWorkSegmentsOf(today) : [];
+  const nonWorkTotal = today ? nonWorkTotalMinutes(today, now) : 0;
 
   const leave = today
-    ? leaveTimeWithBreaks(today, { lunchMinutes: lunchActive, nonWorkMinutes: nonWorkActive })
+    ? leaveTimeWithBreaks(today, { lunchMinutes: lunchActive, nonWorkMinutes: nonWorkTotal })
     : null;
 
   if (todayQuery.isLoading) {
@@ -121,7 +137,6 @@ export function MyDayPage() {
       </div>
     );
   }
-
 
   async function run(action: () => Promise<unknown>, successMessage?: string) {
     try {
@@ -134,55 +149,72 @@ export function MyDayPage() {
     }
   }
 
-  function startDay(values: StartDayValues) {
-    const preset = presets.find((p) => p.id === values.presetId) ?? selectedPreset;
-    setLastPresetId(values.presetId);
-    setSelectedPresetId(values.presetId);
-    void run(
-      () =>
-        createLog.mutateAsync({
-          date: toDateStr(now),
-          startTime: `${values.startTime}:00`,
-          expectedMinutes: values.expectedMinutes,
-          lunchMinutes: values.lunchMinutes,
-          nonWorkMinutes: values.nonWorkMinutes,
-          flexMinutes: values.flexMinutes,
-          morningOverheadMinutes: preset?.morningOverheadMinutes ?? 0,
-          morningProductiveCommuteMinutes: preset?.morningProductiveCommuteMinutes ?? 0,
-          eveningOverheadMinutes: preset?.eveningOverheadMinutes ?? 0,
-          eveningProductiveCommuteMinutes: preset?.eveningProductiveCommuteMinutes ?? 0,
-          overtimeMinutes: 0,
-          note: values.note,
-        }),
-      t('Saved'),
-    );
-  }
-
   const id = today?.id ?? null;
   const patch = (fields: Record<string, unknown>) => {
     if (!id) return Promise.resolve();
     return updateLog.mutateAsync({ id, fields });
   };
 
+  /** Persist the segment list and its derived mirrors. */
+  function applySegments(next: TimeLog) {
+    void run(
+      () =>
+        patch({
+          non_work_minutes: next.nonWorkMinutes,
+          non_work_started_at: next.nonWorkStartedAt ?? null,
+          non_work_segments: nonWorkSegmentsToJson(next.nonWorkSegments ?? []),
+        }),
+      t('Saved'),
+    );
+  }
+
+  function startDay(values: StartDayValues) {
+    const preset = presets.find((p) => p.id === values.presetId) ?? selectedPreset;
+    setLastPresetId(values.presetId);
+    setSelectedPresetId(values.presetId);
+    const log = withNonWorkTotal(
+      {
+        date: toDateStr(now),
+        startTime: `${values.startTime}:00`,
+        expectedMinutes: values.expectedMinutes,
+        lunchMinutes: values.lunchMinutes,
+        nonWorkMinutes: 0,
+        flexMinutes: values.flexMinutes,
+        morningOverheadMinutes: preset?.morningOverheadMinutes ?? 0,
+        morningProductiveCommuteMinutes: preset?.morningProductiveCommuteMinutes ?? 0,
+        eveningOverheadMinutes: preset?.eveningOverheadMinutes ?? 0,
+        eveningProductiveCommuteMinutes: preset?.eveningProductiveCommuteMinutes ?? 0,
+        overtimeMinutes: 0,
+        note: values.note,
+      },
+      values.nonWorkMinutes,
+    );
+    void run(() => createLog.mutateAsync(log), t('Saved'));
+  }
+
   function stopDay(values: StopDayValues) {
     if (!today) return;
-    const next = copyWithTimeLog(today, {
-      endTime: `${values.endTime}:00`,
+    const endTime = `${values.endTime}:00`;
+    // Close a running non-work segment at the day's end time.
+    const closed = runningNonWorkSegment(today)
+      ? stopNonWorkSegment(today, combineDateAndTime(today.date, endTime))
+      : today;
+    const next = copyWithTimeLog(closed, {
+      endTime,
       lunchMinutes: values.lunchMinutes,
-      nonWorkMinutes: values.nonWorkMinutes,
       note: values.note,
       lunchStartedAt: null,
-      nonWorkStartedAt: null,
     });
     void run(
       () =>
         patch({
-          end_time: next.endTime,
+          end_time: endTime,
           lunch_minutes: values.lunchMinutes,
-          non_work_minutes: values.nonWorkMinutes,
           note: values.note,
           lunch_started_at: null,
-          non_work_started_at: null,
+          non_work_minutes: next.nonWorkMinutes,
+          non_work_started_at: next.nonWorkStartedAt ?? null,
+          non_work_segments: nonWorkSegmentsToJson(next.nonWorkSegments ?? []),
           overtime_minutes: calculateOvertimeMinutes(next),
         }),
       t('Saved'),
@@ -192,12 +224,11 @@ export function MyDayPage() {
   function editDay(values: DayFormValues) {
     if (!today) return;
     const endTime = values.endTime || null;
-    const next = copyWithTimeLog(today, {
+    const next = copyWithTimeLog(withNonWorkTotal(today, values.nonWorkMinutes), {
       startTime: values.startTime,
       endTime,
       expectedMinutes: values.expectedMinutes,
       lunchMinutes: values.lunchMinutes,
-      nonWorkMinutes: values.nonWorkMinutes,
       note: values.note,
     });
     void run(
@@ -207,7 +238,9 @@ export function MyDayPage() {
           end_time: endTime,
           expected_minutes: values.expectedMinutes,
           lunch_minutes: values.lunchMinutes,
-          non_work_minutes: values.nonWorkMinutes,
+          non_work_minutes: next.nonWorkMinutes,
+          non_work_started_at: next.nonWorkStartedAt ?? null,
+          non_work_segments: nonWorkSegmentsToJson(next.nonWorkSegments ?? []),
           note: values.note,
           overtime_minutes: calculateOvertimeMinutes(next),
         }),
@@ -215,16 +248,59 @@ export function MyDayPage() {
     );
   }
 
-  const startBreak = (field: 'lunch_started_at' | 'non_work_started_at') =>
-    void run(() => patch({ [field]: now.toISOString() }));
+  function startLunch() {
+    void run(() => patch({ lunch_started_at: now.toISOString() }));
+  }
 
-  function stopBreak(
-    startedAt: string | null | undefined,
-    minutesField: 'lunch_minutes' | 'non_work_minutes',
-    startedField: 'lunch_started_at' | 'non_work_started_at',
-  ) {
-    const minutes = startedAt ? minutesSince(startedAt, now) : 0;
-    void run(() => patch({ [minutesField]: minutes, [startedField]: null }));
+  function stopLunch() {
+    const minutes = today?.lunchStartedAt ? minutesSince(today.lunchStartedAt, now) : 0;
+    void run(() => patch({ lunch_minutes: minutes, lunch_started_at: null }));
+  }
+
+  function startNonWork() {
+    if (!today) return;
+    applySegments(startNonWorkSegment(today, now));
+  }
+
+  function stopNonWork() {
+    if (!today) return;
+    applySegments(stopNonWorkSegment(today, now));
+  }
+
+  /** Build a segment (minus id) from the dialog values. */
+  function segmentFromValues(values: NonWorkSegmentValues): Omit<NonWorkSegment, 'id'> {
+    if (!today) return { start: null, end: null, minutes: values.minutes, note: null };
+    const start = values.startTime
+      ? combineDateAndTime(today.date, `${values.startTime}:00`).toISOString()
+      : null;
+    const end = start && values.endTime
+      ? combineDateAndTime(today.date, `${values.endTime}:00`).toISOString()
+      : null;
+    return { start, end, minutes: values.minutes, note: values.note.trim() || null };
+  }
+
+  function saveSegment(values: NonWorkSegmentValues) {
+    if (!today) return;
+    const fields = segmentFromValues(values);
+    const next = segmentDialog?.id
+      ? updateNonWorkSegment(today, segmentDialog.id, fields)
+      : withNonWorkSegments(today, [...segments, { id: newNonWorkSegmentId(), ...fields }]);
+    setSegmentDialog(null);
+    applySegments(next);
+  }
+
+  function saveSegmentNote(note: string) {
+    if (!today || !noteSegmentId) return;
+    const next = updateNonWorkSegment(today, noteSegmentId, { note: note.trim() || null });
+    setNoteSegmentId(null);
+    applySegments(next);
+  }
+
+  function removeSegment() {
+    if (!today || !deleteSegmentId) return;
+    const next = deleteNonWorkSegment(today, deleteSegmentId);
+    setDeleteSegmentId(null);
+    applySegments(next);
   }
 
   function applyCommute(preset: TravelPreset) {
@@ -243,6 +319,9 @@ export function MyDayPage() {
   }
 
   const expectedToday = expectedMinutesForDate(config, now);
+  const editingSegment = segmentDialog?.id
+    ? (segments.find((segment) => segment.id === segmentDialog.id) ?? null)
+    : null;
 
   return (
     <div className="space-y-4">
@@ -269,14 +348,18 @@ export function MyDayPage() {
           now={now}
           leave={leave!}
           lunchActive={lunchActive}
-          nonWorkActive={nonWorkActive}
+          nonWorkTotal={nonWorkTotal}
+          segments={segments}
           showNonWork={prefs.nonWorkEnabled}
-          onStartLunch={() => startBreak('lunch_started_at')}
-          onStopLunch={() => stopBreak(today.lunchStartedAt, 'lunch_minutes', 'lunch_started_at')}
-          onStartNonWork={() => startBreak('non_work_started_at')}
-          onStopNonWork={() => stopBreak(today.nonWorkStartedAt, 'non_work_minutes', 'non_work_started_at')}
+          onStartLunch={startLunch}
+          onStopLunch={stopLunch}
+          onStartNonWork={startNonWork}
+          onStopNonWork={stopNonWork}
+          onAddSegment={() => setSegmentDialog({ id: null })}
+          onEditSegment={(segmentId) => setSegmentDialog({ id: segmentId })}
+          onNoteSegment={setNoteSegmentId}
+          onDeleteSegment={setDeleteSegmentId}
           onAdjustLunch={() => setDialog('lunch')}
-          onAdjustNonWork={() => setDialog('nonwork')}
           onAdjustFlex={() => setDialog('flex')}
           onEditNote={() => setDialog('note')}
           onChangeCommute={() => setDialog('commute')}
@@ -327,9 +410,7 @@ export function MyDayPage() {
           open={dialog === 'stop'}
           onClose={() => setDialog(null)}
           lunchMinutes={today.lunchMinutes}
-          nonWorkMinutes={today.nonWorkMinutes}
           note={today.note ?? ''}
-          showNonWork={prefs.nonWorkEnabled}
           sliderStep={prefs.sliderStepMinutes}
           busy={updateLog.isPending}
           onSubmit={stopDay}
@@ -348,15 +429,6 @@ export function MyDayPage() {
             onSave={(minutes) => void run(() => patch({ lunch_minutes: minutes }), t('Saved'))}
           />
           <MinutesDialog
-            open={dialog === 'nonwork'}
-            onClose={() => setDialog(null)}
-            title={t('Adjust non-work time')}
-            value={today.nonWorkMinutes}
-            max={240}
-            step={prefs.sliderStepMinutes}
-            onSave={(minutes) => void run(() => patch({ non_work_minutes: minutes }), t('Saved'))}
-          />
-          <MinutesDialog
             open={dialog === 'flex'}
             onClose={() => setDialog(null)}
             title={t('Banked time to withdraw')}
@@ -370,6 +442,35 @@ export function MyDayPage() {
             onClose={() => setDialog(null)}
             value={today.note ?? ''}
             onSave={(note) => void run(() => patch({ note }), t('Saved'))}
+          />
+          <NonWorkSegmentDialog
+            open={segmentDialog != null}
+            onClose={() => setSegmentDialog(null)}
+            initial={editingSegment}
+            busy={updateLog.isPending}
+            onSubmit={saveSegment}
+            onDelete={
+              editingSegment
+                ? () => {
+                    setSegmentDialog(null);
+                    setDeleteSegmentId(editingSegment.id);
+                  }
+                : undefined
+            }
+          />
+          <NoteDialog
+            open={noteSegmentId != null}
+            onClose={() => setNoteSegmentId(null)}
+            value={segments.find((segment) => segment.id === noteSegmentId)?.note ?? ''}
+            onSave={saveSegmentNote}
+          />
+          <ConfirmDialog
+            open={deleteSegmentId != null}
+            title={t('Delete non-work segment')}
+            description={t('Delete this non-work segment? This cannot be undone.')}
+            onClose={() => setDeleteSegmentId(null)}
+            busy={updateLog.isPending}
+            onConfirm={removeSegment}
           />
           <CommuteDialog
             open={dialog === 'commute'}
@@ -410,14 +511,18 @@ function ActiveDayCard({
   now,
   leave,
   lunchActive,
-  nonWorkActive,
+  nonWorkTotal,
+  segments,
   showNonWork,
   onStartLunch,
   onStopLunch,
   onStartNonWork,
   onStopNonWork,
+  onAddSegment,
+  onEditSegment,
+  onNoteSegment,
+  onDeleteSegment,
   onAdjustLunch,
-  onAdjustNonWork,
   onAdjustFlex,
   onEditNote,
   onChangeCommute,
@@ -427,14 +532,18 @@ function ActiveDayCard({
   now: Date;
   leave: Date;
   lunchActive: number;
-  nonWorkActive: number;
+  nonWorkTotal: number;
+  segments: NonWorkSegment[];
   showNonWork: boolean;
   onStartLunch: () => void;
   onStopLunch: () => void;
   onStartNonWork: () => void;
   onStopNonWork: () => void;
+  onAddSegment: () => void;
+  onEditSegment: (id: string) => void;
+  onNoteSegment: (id: string) => void;
+  onDeleteSegment: (id: string) => void;
   onAdjustLunch: () => void;
-  onAdjustNonWork: () => void;
   onAdjustFlex: () => void;
   onEditNote: () => void;
   onChangeCommute: () => void;
@@ -445,7 +554,7 @@ function ActiveDayCard({
   const elapsedSeconds = secondsSince(start, now);
   const remainingMinutes = Math.round((leave.getTime() - now.getTime()) / 60_000);
   const isPast = remainingMinutes < 0;
-  const netLeave = new Date(leave.getTime() - (lunchActive + nonWorkActive) * 60_000);
+  const netLeave = new Date(leave.getTime() - (lunchActive + nonWorkTotal) * 60_000);
   const netRemaining = Math.round((netLeave.getTime() - now.getTime()) / 60_000);
 
   return (
@@ -473,7 +582,7 @@ function ActiveDayCard({
           <Stat label={t('Time bank')} value={formatSignedMinutes(log.overtimeMinutes)} tone="text-muted-foreground" />
         </div>
 
-        {(lunchActive + nonWorkActive > 0) && !isPast ? (
+        {(lunchActive + nonWorkTotal > 0) && !isPast ? (
           <p className="mt-2 text-xs text-muted-foreground">
             {t('net: {value}', { value: netRemaining <= 0 ? t('✓ done') : formatDurationMinutes(netRemaining) })}
           </p>
@@ -492,16 +601,16 @@ function ActiveDayCard({
             onAdjust={onAdjustLunch}
           />
           {showNonWork ? (
-            <BreakRow
-              icon={<Briefcase className="h-4 w-4" />}
-              label={t('Non-work time')}
-              minutes={nonWorkActive}
-              active={log.nonWorkStartedAt != null}
-              startedAt={log.nonWorkStartedAt}
+            <NonWorkSection
+              segments={segments}
+              total={nonWorkTotal}
               now={now}
               onStart={onStartNonWork}
               onStop={onStopNonWork}
-              onAdjust={onAdjustNonWork}
+              onAdd={onAddSegment}
+              onEdit={onEditSegment}
+              onNote={onNoteSegment}
+              onDelete={onDeleteSegment}
             />
           ) : null}
         </div>
@@ -540,6 +649,123 @@ function ActiveDayCard({
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+function NonWorkSection({
+  segments,
+  total,
+  now,
+  onStart,
+  onStop,
+  onAdd,
+  onEdit,
+  onNote,
+  onDelete,
+}: {
+  segments: NonWorkSegment[];
+  total: number;
+  now: Date;
+  onStart: () => void;
+  onStop: () => void;
+  onAdd: () => void;
+  onEdit: (id: string) => void;
+  onNote: (id: string) => void;
+  onDelete: (id: string) => void;
+}) {
+  const t = useT();
+  const running = segments.some(segmentIsRunning);
+
+  return (
+    <div className="rounded-lg border border-border px-3 py-2" data-testid="non-work-section">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-sm">
+          <Briefcase className="h-4 w-4 text-muted-foreground" />
+          <span className="font-medium">{t('Non-work time')}</span>
+        </div>
+        <span className="text-sm font-medium">{formatDurationMinutes(total)}</span>
+      </div>
+
+      {segments.length > 0 ? (
+        <ul className="mt-2 space-y-1">
+          {segments.map((segment) => (
+            <SegmentRow
+              key={segment.id}
+              segment={segment}
+              now={now}
+              onEdit={() => onEdit(segment.id)}
+              onNote={() => onNote(segment.id)}
+              onDelete={() => onDelete(segment.id)}
+            />
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-1 text-xs text-muted-foreground">{t('No non-work segments yet')}</p>
+      )}
+
+      <div className="mt-2 flex flex-wrap gap-2">
+        {running ? (
+          <Button size="sm" variant="destructive" onClick={onStop}>
+            <Square className="h-3 w-3" />
+            {t('Stop')}
+          </Button>
+        ) : (
+          <Button size="sm" variant="secondary" onClick={onStart}>
+            <Play className="h-3 w-3" />
+            {t('Start')}
+          </Button>
+        )}
+        <Button size="sm" variant="ghost" onClick={onAdd}>
+          <Plus className="h-3 w-3" />
+          {t('Add segment')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function SegmentRow({
+  segment,
+  now,
+  onEdit,
+  onNote,
+  onDelete,
+}: {
+  segment: NonWorkSegment;
+  now: Date;
+  onEdit: () => void;
+  onNote: () => void;
+  onDelete: () => void;
+}) {
+  const t = useT();
+  const running = segmentIsRunning(segment);
+  const range = segment.start
+    ? `${formatClock(new Date(segment.start))}–${segment.end ? formatClock(new Date(segment.end)) : '…'}`
+    : t('Manual');
+
+  return (
+    <li className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2 py-1 text-sm">
+      <div className="flex min-w-0 items-baseline gap-2">
+        <span className="font-mono tabular-nums text-muted-foreground">{range}</span>
+        <span className={'font-medium ' + (running ? 'text-primary tabular-nums' : '')}>
+          {formatDurationMinutes(segmentMinutes(segment, now))}
+        </span>
+        {segment.note ? (
+          <span className="truncate text-xs text-muted-foreground">· {segment.note}</span>
+        ) : null}
+      </div>
+      <div className="flex shrink-0 items-center">
+        <Button size="sm" variant="ghost" aria-label={t('Note')} onClick={onNote}>
+          <NotebookPen className="h-3 w-3" />
+        </Button>
+        <Button size="sm" variant="ghost" aria-label={t('Edit')} onClick={onEdit}>
+          <Pencil className="h-3 w-3" />
+        </Button>
+        <Button size="sm" variant="ghost" aria-label={t('Delete')} onClick={onDelete}>
+          <Trash2 className="h-3 w-3" />
+        </Button>
+      </div>
+    </li>
   );
 }
 

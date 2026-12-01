@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { parseCsvTimeLogs, timeLogsToCsv } from './csv';
-import type { TimeLog } from './time-log';
+import { nonWorkTotalMinutes, segmentMinutes, type TimeLog } from './time-log';
 
 const log: TimeLog = {
   date: '2026-01-15',
@@ -24,10 +24,23 @@ describe('timeLogsToCsv', () => {
     const csv = timeLogsToCsv([log]);
     const [header, row] = csv.trim().split('\n');
     expect(header).toBe(
-      'date,start_time,end_time,expected_minutes,overhead_minutes,lunch_minutes,productive_commute_minutes,note,non_work_minutes',
+      'date,start_time,end_time,expected_minutes,overhead_minutes,lunch_minutes,productive_commute_minutes,note,non_work_minutes,non_work_segments',
     );
     expect(row).toContain('"Office, quiet"');
-    expect(row!.endsWith(',15')).toBe(true); // non-work is the last column
+    expect(row!.split(',')).toContain('15'); // non-work total column
+    expect(row!.endsWith(',')).toBe(true); // empty segments column for a legacy log
+  });
+
+  test('exports segments as a quoted JSON column', () => {
+    const withSegments: TimeLog = {
+      ...log,
+      nonWorkSegments: [
+        { id: 'a', start: '2026-01-15T09:00:00.000Z', end: '2026-01-15T09:30:00.000Z', minutes: 30, note: 'Bank' },
+      ],
+    };
+    const csv = timeLogsToCsv([withSegments]);
+    const row = csv.trim().split('\n')[1]!;
+    expect(row).toContain('"[{""start"":""2026-01-15T09:00:00.000Z""');
   });
 });
 
@@ -88,5 +101,31 @@ describe('parseCsvTimeLogs', () => {
     expect(parsed.lunchMinutes).toBe(log.lunchMinutes);
     expect(parsed.nonWorkMinutes).toBe(log.nonWorkMinutes);
     expect(parsed.note).toBe(log.note);
+  });
+
+  test('round-trips non-work segments with notes', () => {
+    const withSegments: TimeLog = {
+      ...log,
+      nonWorkMinutes: 65,
+      nonWorkSegments: [
+        { id: 'a', start: '2026-01-15T09:00:00.000Z', end: '2026-01-15T09:30:00.000Z', minutes: 30, note: 'Bank' },
+        { id: 'b', start: null, end: null, minutes: 35, note: 'Errand' },
+      ],
+    };
+    const result = parseCsvTimeLogs(timeLogsToCsv([withSegments]));
+    expect(result.errors).toEqual([]);
+    const parsed = result.imported[0]!;
+    expect(nonWorkTotalMinutes(parsed)).toBe(65);
+    expect(parsed.nonWorkSegments).toHaveLength(2);
+    expect(parsed.nonWorkSegments![0]!.note).toBe('Bank');
+    expect(parsed.nonWorkSegments![1]!.note).toBe('Errand');
+    expect(segmentMinutes(parsed.nonWorkSegments![0]!)).toBe(30);
+  });
+
+  test('ignores a malformed segments column and uses the total', () => {
+    const result = parseCsvTimeLogs(
+      `${header},non_work_minutes,non_work_segments\n2026-01-15,08:00:00,,480,0,0,0,x,15,not-json`,
+    );
+    expect(result.imported[0]!.nonWorkMinutes).toBe(15);
   });
 });
