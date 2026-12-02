@@ -571,7 +571,7 @@ export function NoteDialog({
       open={open}
       onClose={onClose}
       title={t('Note')}
-      size="sm"
+      size="md"
       footer={
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
@@ -581,7 +581,13 @@ export function NoteDialog({
         </div>
       }
     >
-      <Textarea autoFocus placeholder={t('Optional note...')} value={note} onChange={(e) => setNote(e.target.value)} />
+      <Textarea
+        autoFocus
+        className="min-h-32"
+        placeholder={t('Optional note...')}
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+      />
     </Modal>
   );
 }

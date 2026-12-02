@@ -180,6 +180,32 @@ test.describe.serial('ChronoWarden web', () => {
     await expect.poll(() => page.locator('tbody tr').count()).toBeGreaterThan(rowsBefore);
   });
 
+  test('manages non-work segments from the day dialog', async ({ page }) => {
+    await page.goto('/');
+    await signIn(page);
+    await page.getByRole('link', { name: 'History' }).click();
+
+    await page.getByRole('button', { name: 'Edit day' }).first().click();
+    const dayDialog = page.getByRole('dialog').first();
+    const nonWork = dayDialog.getByTestId('non-work-section');
+    await expect(nonWork).toBeVisible();
+
+    await nonWork.getByRole('button', { name: 'Add segment' }).click();
+    const segmentDialog = page.getByRole('dialog').last();
+    await segmentDialog.getByLabel('Minutes').fill('35');
+    await segmentDialog.getByPlaceholder('Optional note...').fill('Afternoon errand');
+    await segmentDialog.getByRole('button', { name: 'Save' }).click();
+    await expect(nonWork.getByText(/Afternoon errand/)).toBeVisible();
+
+    await dayDialog.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // Reopen the same (first) day and confirm the segment persisted.
+    await page.getByRole('button', { name: 'Edit day' }).first().click();
+    await expect(page.getByTestId('non-work-section').getByText(/Afternoon errand/)).toBeVisible();
+    await page.getByRole('dialog').first().getByRole('button', { name: 'Cancel' }).click();
+  });
+
   test('transit page renders its station settings', async ({ page }) => {
     await page.goto('/');
     await signIn(page);

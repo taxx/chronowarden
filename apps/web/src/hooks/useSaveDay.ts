@@ -3,7 +3,7 @@ import {
   calculateOvertimeMinutes,
   copyWithTimeLog,
   nonWorkSegmentsToJson,
-  withNonWorkTotal,
+  withNonWorkSegments,
   type TimeLog,
 } from '../lib/domain/time-log';
 import { useCreateTimeLog, useUpdateTimeLog } from '../queries/time-logs';
@@ -26,7 +26,7 @@ export function useSaveDay() {
 
     if (existing?.id) {
       const endTime = values.endTime || null;
-      const next = copyWithTimeLog(withNonWorkTotal(existing, values.nonWorkMinutes), {
+      const next = copyWithTimeLog(withNonWorkSegments(existing, values.nonWorkSegments), {
         startTime: values.startTime,
         endTime,
         expectedMinutes: values.expectedMinutes,
@@ -55,7 +55,7 @@ export function useSaveDay() {
       return;
     }
 
-    const log = withNonWorkTotal(
+    const log = withNonWorkSegments(
       {
         date: values.date,
         startTime: values.startTime,
@@ -68,7 +68,7 @@ export function useSaveDay() {
         overtimeMinutes: 0,
         note: values.note,
       },
-      values.nonWorkMinutes,
+      values.nonWorkSegments,
     );
     await createLog.mutateAsync({ ...log, overtimeMinutes: calculateOvertimeMinutes(log) });
   }

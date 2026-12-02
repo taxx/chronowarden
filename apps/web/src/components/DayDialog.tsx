@@ -1,12 +1,11 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 
 import { useT } from '../i18n';
 import { toDateStr } from '../lib/date';
-import type { TimeLog } from '../lib/domain/time-log';
-import { nonWorkTotalMinutes } from '../lib/domain/time-log';
+import type { NonWorkSegment, TimeLog } from '../lib/domain/time-log';
 import {
   defaultOverheadMinutes,
   findPresetForLog,
@@ -15,6 +14,7 @@ import {
 import { formatDurationMinutes } from '../lib/format';
 import { CommuteSummary } from './CommuteSummary';
 import { MinutesSliderField } from './MinutesSliderField';
+import { NonWorkSegmentsEditor } from './NonWorkSegmentsEditor';
 import {
   Button,
   DatePicker,
@@ -36,7 +36,7 @@ export interface DayFormValues {
   endTime: string;
   expectedMinutes: number;
   lunchMinutes: number;
-  nonWorkMinutes: number;
+  nonWorkSegments: NonWorkSegment[];
   note: string;
   presetId: string;
   morningOverheadMinutes: number;
@@ -55,7 +55,6 @@ function makeSchema(t: (key: string) => string) {
     endTime: z.string(),
     expectedMinutes: z.string().regex(NUM_RE, t('Enter a number')),
     lunchMinutes: z.string().regex(NUM_RE, t('Enter a number')),
-    nonWorkMinutes: z.string().regex(NUM_RE, t('Enter a number')),
     note: z.string(),
     presetId: z.string(),
     morningOverheadMinutes: z.string().regex(NUM_RE, t('Enter a number')),
@@ -101,6 +100,8 @@ export function DayDialog({
 }) {
   const t = useT();
 
+  const [segments, setSegments] = useState<NonWorkSegment[]>([]);
+
   const form = useForm<FormInput>({
     resolver: zodResolver(makeSchema(t)),
     defaultValues: {
@@ -109,7 +110,6 @@ export function DayDialog({
       endTime: '',
       expectedMinutes: '480',
       lunchMinutes: '0',
-      nonWorkMinutes: '0',
       note: '',
       presetId: '',
       morningOverheadMinutes: '0',
@@ -139,7 +139,6 @@ export function DayDialog({
         endTime: (initial?.endTime ?? '').slice(0, 5),
         expectedMinutes: String(initial?.expectedMinutes ?? defaultExpectedMinutes),
         lunchMinutes: String(initial?.lunchMinutes ?? defaultLunchMinutes),
-        nonWorkMinutes: String(initial ? nonWorkTotalMinutes(initial) : 0),
         note: initial?.note ?? '',
         presetId: preset?.id ?? '',
         morningOverheadMinutes: String(initial?.morningOverheadMinutes ?? preset?.morningOverheadMinutes ?? 0),
@@ -151,6 +150,7 @@ export function DayDialog({
           initial?.eveningProductiveCommuteMinutes ?? preset?.eveningProductiveCommuteMinutes ?? 0,
         ),
       });
+      setSegments(initial?.nonWorkSegments ?? []);
       return;
     }
     const current = form.getValues('presetId');
@@ -185,7 +185,7 @@ export function DayDialog({
       endTime: values.endTime ? `${values.endTime}:00` : '',
       expectedMinutes: Number(values.expectedMinutes) || 0,
       lunchMinutes: Number(values.lunchMinutes) || 0,
-      nonWorkMinutes: Number(values.nonWorkMinutes) || 0,
+      nonWorkSegments: segments,
       note: values.note,
       presetId: values.presetId,
       morningOverheadMinutes: Number(values.morningOverheadMinutes) || 0,
@@ -293,12 +293,6 @@ export function DayDialog({
             label={t('Lunch minutes')}
             step={sliderStep}
           />
-          <MinutesSliderField
-            control={form.control}
-            name="nonWorkMinutes"
-            label={t('Non-work minutes')}
-            step={sliderStep}
-          />
           <div className="sm:col-span-2">
             <FormField
               control={form.control}
@@ -315,6 +309,13 @@ export function DayDialog({
             />
           </div>
         </form>
+        <div className="mt-4">
+          <NonWorkSegmentsEditor
+            segments={segments}
+            date={form.watch('date')}
+            onChange={setSegments}
+          />
+        </div>
       </Form>
     </Modal>
   );

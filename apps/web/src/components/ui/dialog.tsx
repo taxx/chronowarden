@@ -59,7 +59,7 @@ export function Modal({
               </Button>
             </DialogPrimitive.Close>
           </div>
-          <div className="flex-1 overflow-y-auto px-5 pb-5">{children}</div>
+          <div className="flex-1 overflow-y-auto px-5 pb-5 pt-2">{children}</div>
           {footer ? <div className="border-t p-4">{footer}</div> : null}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>

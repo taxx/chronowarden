@@ -22,7 +22,6 @@ import {
   timeLogToJson,
   totalExpectedMinutes,
   updateNonWorkSegment,
-  withNonWorkTotal,
   type NonWorkSegment,
   type TimeLog,
 } from './time-log';
@@ -263,22 +262,6 @@ describe('non-work segments', () => {
     entry = deleteNonWorkSegment(entry, 'b');
     expect(nonWorkSegmentsOf(entry).map((s) => s.id)).toEqual(['a']);
     expect(entry.nonWorkMinutes).toBe(20);
-  });
-
-  test('withNonWorkTotal preserves timed segments and adjusts the manual portion', () => {
-    const entry = log({
-      nonWorkSegments: [
-        segment({ id: 'timed', start: at('09:00').toISOString(), end: at('09:30').toISOString() }),
-      ],
-    });
-    const updated = withNonWorkTotal(entry, 80);
-    expect(nonWorkTotalMinutes(updated)).toBe(80);
-    expect(nonWorkSegmentsOf(updated)).toHaveLength(2);
-    expect(nonWorkSegmentsOf(updated)[0]!.id).toBe('timed');
-    expect(nonWorkSegmentsOf(updated)[1]!.minutes).toBe(50);
-
-    // Cannot drop below the timed total.
-    expect(nonWorkTotalMinutes(withNonWorkTotal(entry, 10))).toBe(30);
   });
 
   test('leave time and overtime use the segment total', () => {

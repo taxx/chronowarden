@@ -201,17 +201,6 @@ export function deleteNonWorkSegment(log: TimeLog, id: string): TimeLog {
   );
 }
 
-/**
- * Set the overall non-work total by adjusting the duration-only portion; timed
- * segments are preserved. Used by the shared day dialog (History / Overview).
- */
-export function withNonWorkTotal(log: TimeLog, totalMinutes: number): TimeLog {
-  const timed = nonWorkSegmentsOf(log).filter((segment) => segment.start != null);
-  const timedSum = timed.reduce((sum, segment) => sum + segmentMinutes(segment), 0);
-  const manual = Math.max(0, Math.round(totalMinutes) - timedSum);
-  return withNonWorkSegments(log, manual > 0 ? [...timed, manualNonWorkSegment(manual)] : timed);
-}
-
 /* -------------------------------------------------------------------------- */
 /* Payload serialisation                                                      */
 /* -------------------------------------------------------------------------- */
