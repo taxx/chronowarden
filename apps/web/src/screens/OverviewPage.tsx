@@ -412,12 +412,7 @@ export function OverviewPage() {
         sliderStep={prefsQuery.data?.sliderStepMinutes ?? 5}
         onSubmit={submit}
         onDelete={
-          dialog?.log?.id
-            ? () => {
-                setDeleting(dialog.log!);
-                setDialog(null);
-              }
-            : undefined
+          dialog?.log?.id ? () => setDeleting(dialog.log!) : undefined
         }
       />
 
@@ -438,6 +433,7 @@ export function OverviewPage() {
             pushToast(t('Could not save'), 'error');
           } finally {
             setDeleting(null);
+            setDialog(null);
           }
         }}
       />

@@ -51,7 +51,9 @@ export function UnlockScreen() {
           />
         </Field>
 
-        {storeError ? <p className="text-sm text-destructive">{storeError}</p> : null}
+        <p aria-live="polite" className="min-h-5 text-sm text-destructive">
+          {storeError ?? ''}
+        </p>
 
         <Button type="submit" disabled={busy} className="w-full">
           {busy ? <Spinner /> : t('Unlock')}

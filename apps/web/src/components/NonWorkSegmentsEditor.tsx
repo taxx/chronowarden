@@ -1,23 +1,17 @@
 import { useState } from 'react';
-import { Briefcase, Clock, NotebookPen, Pencil, Play, Plus, Square, Trash2 } from 'lucide-react';
+import { Briefcase, NotebookPen, Pencil, Play, Plus, Square, Trash2 } from 'lucide-react';
 
 import { useT } from '../i18n';
 import { formatClock } from '../lib/date';
 import {
   combineDateAndTime,
-  manualNonWorkSegment,
   newNonWorkSegmentId,
   segmentIsRunning,
   segmentMinutes,
   type NonWorkSegment,
 } from '../lib/domain/time-log';
 import { formatDurationMinutes } from '../lib/format';
-import {
-  MinutesDialog,
-  NonWorkSegmentDialog,
-  NoteDialog,
-  type NonWorkSegmentValues,
-} from './day-dialogs';
+import { NonWorkSegmentDialog, NoteDialog, type NonWorkSegmentValues } from './day-dialogs';
 import { Button, ConfirmDialog } from './ui';
 
 /**
@@ -54,7 +48,6 @@ export function NonWorkSegmentsEditor({
   const [editing, setEditing] = useState<{ id: string | null } | null>(null);
   const [noteId, setNoteId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
-  const [addMinutesOpen, setAddMinutesOpen] = useState(false);
   const clock = now ?? new Date();
 
   const running = segments.some(segmentIsRunning);
@@ -64,13 +57,28 @@ export function NonWorkSegmentsEditor({
     : null;
 
   function segmentFromValues(values: NonWorkSegmentValues): Omit<NonWorkSegment, 'id'> {
+    const existing = editing?.id
+      ? (segments.find((segment) => segment.id === editing.id) ?? null)
+      : null;
+    // Leaving the end time empty on a still-running segment keeps it running.
+    const keepRunning =
+      existing != null &&
+      segmentIsRunning(existing) &&
+      values.startTime !== '' &&
+      values.endTime === '';
+
     const start = values.startTime
       ? combineDateAndTime(date, `${values.startTime}:00`).toISOString()
       : null;
-    const end =
+    let end =
       start && values.endTime
         ? combineDateAndTime(date, `${values.endTime}:00`).toISOString()
         : null;
+    // A start time with no end and not currently running means "start + slider".
+    if (start && !end && !keepRunning) {
+      end = new Date(new Date(start).getTime() + Math.max(0, values.minutes) * 60_000).toISOString();
+    }
+
     return { start, end, minutes: values.minutes, note: values.note.trim() || null };
   }
 
@@ -184,36 +192,15 @@ export function NonWorkSegmentsEditor({
           <Plus className="h-3 w-3" />
           {t('Add segment')}
         </Button>
-        <Button
-          size="sm"
-          variant="secondary"
-          type="button"
-          onClick={() => setAddMinutesOpen(true)}
-        >
-          <Clock className="h-3 w-3" />
-          {t('Add time')}
-        </Button>
       </div>
-
-      <MinutesDialog
-        open={addMinutesOpen}
-        onClose={() => setAddMinutesOpen(false)}
-        title={t('Add non-working time')}
-        value={0}
-        max={240}
-        step={sliderStep}
-        onSave={(minutes) => {
-          setAddMinutesOpen(false);
-          if (minutes <= 0) return;
-          onChange([...segments, manualNonWorkSegment(minutes)]);
-        }}
-      />
 
       <NonWorkSegmentDialog
         open={editing != null}
         onClose={() => setEditing(null)}
         initial={editingSegment}
         busy={busy}
+        sliderStep={sliderStep}
+        now={clock}
         onSubmit={saveSegment}
         onDelete={
           editingSegment

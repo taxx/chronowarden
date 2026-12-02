@@ -6,8 +6,9 @@ import { z } from 'zod';
 
 import { useT } from '../i18n';
 import { formatClock } from '../lib/date';
-import { segmentMinutes, type NonWorkSegment } from '../lib/domain/time-log';
+import { segmentIsRunning, segmentMinutes, type NonWorkSegment } from '../lib/domain/time-log';
 import type { TravelPreset } from '../lib/domain/travel-preset';
+import { formatDurationMinutes } from '../lib/format';
 import { CommuteSummary } from './CommuteSummary';
 import { MinutesSliderField } from './MinutesSliderField';
 import {
@@ -402,15 +403,24 @@ export interface NonWorkSegmentValues {
   note: string;
 }
 
+/** Convert "HH:MM" to minutes since midnight. */
+function timeToMinutes(value: string): number {
+  const [hours, minutes] = value.split(':').map(Number) as [number, number];
+  return hours * 60 + minutes;
+}
+
 /**
- * Add or edit a single non-work segment. A segment with a start time is
- * "timed"; one without is a manual duration. The note can be edited here too.
+ * Add or edit a single non-work segment. Enter start/end times for a timed
+ * segment, or drag the minutes slider for a duration-only one (a start time
+ * with no end means "start + slider minutes"). The note can be edited here too.
  */
 export function NonWorkSegmentDialog({
   open,
   onClose,
   initial,
   busy,
+  sliderStep = 5,
+  now,
   onSubmit,
   onDelete,
 }: {
@@ -418,32 +428,39 @@ export function NonWorkSegmentDialog({
   onClose: () => void;
   initial: NonWorkSegment | null;
   busy?: boolean;
+  sliderStep?: number;
+  /** Clock used for a running segment's elapsed minutes. */
+  now?: Date;
   onSubmit: (values: NonWorkSegmentValues) => void;
   onDelete?: () => void;
 }) {
   const t = useT();
   const [startTime, setStartTime] = useState('');
   const [endTime, setEndTime] = useState('');
-  const [minutes, setMinutes] = useState('0');
+  const [minutes, setMinutes] = useState(0);
   const [note, setNote] = useState('');
 
   useEffect(() => {
     if (!open) return;
     setStartTime(initial?.start ? formatClock(new Date(initial.start)) : '');
     setEndTime(initial?.end ? formatClock(new Date(initial.end)) : '');
-    setMinutes(String(initial ? segmentMinutes(initial) : 0));
+    setMinutes(initial ? segmentMinutes(initial, now) : 0);
     setNote(initial?.note ?? '');
-  }, [open, initial]);
+  }, [open, initial, now]);
 
-  const timed = startTime !== '';
-  const invalidRange = startTime !== '' && endTime !== '' && endTime < startTime;
-  const submit = () =>
-    onSubmit({
-      startTime,
-      endTime,
-      minutes: Number(minutes) || 0,
-      note,
-    });
+  // A timed range drives the slider; a still-running segment keeps it read-only.
+  const runningEdit = initial != null && segmentIsRunning(initial) && endTime === '';
+  const timed = startTime !== '' && endTime !== '';
+  const invalidRange = timed && endTime < startTime;
+  const sliderDisabled = timed || runningEdit;
+
+  useEffect(() => {
+    if (startTime !== '' && endTime !== '' && endTime >= startTime) {
+      setMinutes(timeToMinutes(endTime) - timeToMinutes(startTime));
+    }
+  }, [startTime, endTime]);
+
+  const submit = () => onSubmit({ startTime, endTime, minutes, note });
 
   return (
     <Modal
@@ -453,7 +470,7 @@ export function NonWorkSegmentDialog({
       footer={
         <div className="flex w-full items-center justify-between gap-2">
           {onDelete ? (
-            <Button variant="ghost" className="text-destructive" onClick={onDelete}>
+            <Button variant="ghost" className="text-destructive" onClick={onDelete} type="button">
               <Trash2 className="h-4 w-4" />
               {t('Delete')}
             </Button>
@@ -480,22 +497,26 @@ export function NonWorkSegmentDialog({
           {t('End time')}
           <TimePicker value={endTime} onChange={setEndTime} placeholder={t('Still running')} />
         </label>
-        {invalidRange ? (
-          <p className="text-xs text-destructive sm:col-span-2">
-            {t('End time must be after start time')}
-          </p>
-        ) : null}
-        {!timed ? (
-          <label className="grid gap-1.5 text-sm font-medium">
-            {t('Minutes')}
-            <Input
-              type="number"
-              inputMode="numeric"
-              value={minutes}
-              onChange={(event) => setMinutes(event.target.value)}
-            />
-          </label>
-        ) : null}
+        <p aria-live="polite" className="min-h-4 text-xs text-destructive sm:col-span-2">
+          {invalidRange ? t('End time must be after start time') : ''}
+        </p>
+        <label className="grid gap-1.5 text-sm font-medium sm:col-span-2">
+          <div className="flex items-baseline justify-between gap-3">
+            <span>{t('Minutes')}</span>
+            <span className="text-sm font-medium tabular-nums text-muted-foreground">
+              {formatDurationMinutes(minutes)}
+            </span>
+          </div>
+          <Slider
+            aria-label={t('Minutes')}
+            value={minutes}
+            min={0}
+            max={720}
+            step={sliderStep}
+            disabled={sliderDisabled}
+            onChange={setMinutes}
+          />
+        </label>
         <label className="grid gap-1.5 text-sm font-medium sm:col-span-2">
           {t('Note')}
           <Textarea placeholder={t('Optional note...')} value={note} onChange={(event) => setNote(event.target.value)} />

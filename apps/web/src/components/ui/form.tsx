@@ -85,10 +85,16 @@ export function FormDescription({ className, ...props }: ComponentProps<'p'>) {
 export function FormMessage({ className, children, ...props }: ComponentProps<'p'>) {
   const { error, formMessageId } = useFormField();
   const body = error ? String(error.message ?? '') : children;
-  if (!body) return null;
+  // Always render the slot (even empty) so showing/hiding an error never
+  // reflows the layout around it.
   return (
-    <p id={formMessageId} className={cn('text-xs text-destructive', className)} {...props}>
-      {body}
+    <p
+      id={formMessageId}
+      aria-live="polite"
+      className={cn('min-h-4 text-xs text-destructive', className)}
+      {...props}
+    >
+      {body ?? ''}
     </p>
   );
 }

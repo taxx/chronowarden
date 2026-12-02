@@ -96,9 +96,9 @@ export function SetupScreen() {
           />
         </Field>
 
-        {localError || storeError ? (
-          <p className="text-sm text-destructive">{localError ?? storeError}</p>
-        ) : null}
+        <p aria-live="polite" className="min-h-5 text-sm text-destructive">
+          {localError ?? storeError ?? ''}
+        </p>
 
         <Button type="submit" disabled={busy} className="w-full">
           {busy ? <Spinner /> : t('Create admin account')}

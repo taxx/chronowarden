@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, test, vi } from 'vitest';
 
@@ -29,9 +29,7 @@ describe('NonWorkSegmentsEditor', () => {
     render(<NonWorkSegmentsEditor segments={[]} date={date} onChange={onChange} />);
 
     await userEvent.click(screen.getByRole('button', { name: 'Add segment' }));
-    const minutes = screen.getByLabelText('Minutes');
-    await userEvent.clear(minutes);
-    await userEvent.type(minutes, '25');
+    fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '25' } });
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
@@ -48,9 +46,7 @@ describe('NonWorkSegmentsEditor', () => {
     );
 
     await userEvent.click(screen.getByLabelText('Edit'));
-    const minutes = screen.getByLabelText('Minutes');
-    await userEvent.clear(minutes);
-    await userEvent.type(minutes, '40');
+    fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '40' } });
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
@@ -105,10 +101,10 @@ describe('NonWorkSegmentsEditor', () => {
     expect(onStart).toHaveBeenCalledTimes(1);
   });
 
-  test('opens the quick "Add time" slider', async () => {
+  test('shows the minutes slider in the add segment dialog', async () => {
     render(<NonWorkSegmentsEditor segments={[]} date={date} onChange={() => {}} />);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Add time' }));
-    expect(screen.getByText('Add non-working time')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Add segment' }));
+    expect(screen.getByLabelText('Minutes')).toBeTruthy();
   });
 });

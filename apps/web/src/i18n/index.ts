@@ -227,8 +227,6 @@ const sv: Record<string, string> = {
       'Ta bort det här icke-arbetspasset? Detta kan inte ångras.',
   'No non-work segments yet': 'Inga icke-arbetspass än',
   'Add segment': 'Lägg till pass',
-  'Add time': 'Lägg till tid',
-  'Add non-working time': 'Lägg till icke-arbetstid',
   'End time must be after start time': 'Sluttid måste vara efter starttid',
   'Enter an end time': 'Ange en sluttid',
   'No start time': 'Ingen starttid',

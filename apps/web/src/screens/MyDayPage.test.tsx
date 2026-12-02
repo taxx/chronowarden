@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -248,9 +248,7 @@ describe('MyDayPage', () => {
 
     render(<MyDayPage />);
     await userEvent.click(screen.getByRole('button', { name: 'Add segment' }));
-    const minutes = screen.getByLabelText('Minutes');
-    await userEvent.clear(minutes);
-    await userEvent.type(minutes, '25');
+    fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '25' } });
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1));

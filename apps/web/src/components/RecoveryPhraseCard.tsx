@@ -46,7 +46,9 @@ export function RecoveryPhraseCard() {
         <Button variant="outline" onClick={() => void reveal()}>
           {t('Show recovery phrase')}
         </Button>
-        {error ? <p className="text-sm text-destructive">{error}</p> : null}
+        <p aria-live="polite" className="min-h-5 text-sm text-destructive">
+          {error ?? ''}
+        </p>
       </CardContent>
     </Card>
   );

@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 
 /**
  * End-to-end tests for the React client.
@@ -28,6 +28,16 @@ test.describe.serial('ChronoWarden web', () => {
   /** Settings and Admin now live under the account menu. */
   async function openAccountMenu(page: Page) {
     await page.getByRole('button', { name: 'Account' }).click();
+  }
+
+  /** Native range inputs don't support `fill`; set the value and fire input events. */
+  async function setSlider(locator: Locator, value: number) {
+    await locator.evaluate((el, v) => {
+      const input = el as HTMLInputElement;
+      input.value = String(v);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, value);
   }
 
   test('loads under the Content-Security-Policy with no violations', async ({ page }) => {
@@ -137,7 +147,7 @@ test.describe.serial('ChronoWarden web', () => {
     // Second segment: add one manually and give it a note.
     await nonWork.getByRole('button', { name: 'Add segment' }).click();
     const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Minutes').fill('25');
+    await setSlider(dialog.getByLabel('Minutes'), 25);
     await dialog.getByPlaceholder('Optional note...').fill('School run');
     await page.getByRole('button', { name: 'Save' }).click();
     await expect(nonWork.locator('li')).toHaveCount(2);
@@ -192,7 +202,7 @@ test.describe.serial('ChronoWarden web', () => {
 
     await nonWork.getByRole('button', { name: 'Add segment' }).click();
     const segmentDialog = page.getByRole('dialog').last();
-    await segmentDialog.getByLabel('Minutes').fill('35');
+    await setSlider(segmentDialog.getByLabel('Minutes'), 35);
     await segmentDialog.getByPlaceholder('Optional note...').fill('Afternoon errand');
     await segmentDialog.getByRole('button', { name: 'Save' }).click();
     await expect(nonWork.getByText(/Afternoon errand/)).toBeVisible();
@@ -217,7 +227,13 @@ test.describe.serial('ChronoWarden web', () => {
     const dayDialog = page.getByRole('dialog').first();
     await dayDialog.getByRole('button', { name: 'Delete day' }).click();
 
-    const confirm = page.getByRole('dialog').last();
+    // Cancelling the confirmation returns to the edit dialog, not the overview.
+    let confirm = page.getByRole('dialog').last();
+    await confirm.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dayDialog.getByRole('button', { name: 'Delete day' })).toBeVisible();
+
+    await dayDialog.getByRole('button', { name: 'Delete day' }).click();
+    confirm = page.getByRole('dialog').last();
     await confirm.getByRole('button', { name: 'Delete' }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
 

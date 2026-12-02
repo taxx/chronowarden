@@ -73,7 +73,9 @@ export function Field({
       <Label htmlFor={htmlFor}>{label}</Label>
       {children}
       {hint && !error ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
-      {error ? <p className="text-xs text-destructive">{error}</p> : null}
+      <p aria-live="polite" className="min-h-4 text-xs text-destructive">
+        {error ?? ''}
+      </p>
     </div>
   );
 }
