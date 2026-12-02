@@ -107,4 +107,37 @@ describe('NonWorkSegmentsEditor', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add segment' }));
     expect(screen.getByLabelText('Minutes')).toBeTruthy();
   });
+
+  test('keeps the slider and note when the clock ticks (no snap-back)', async () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <NonWorkSegmentsEditor
+        segments={[]}
+        date={date}
+        now={new Date('2026-01-15T10:00:00')}
+        onChange={onChange}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add segment' }));
+    fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '30' } });
+    await userEvent.type(screen.getByPlaceholderText('Optional note...'), 'Note');
+
+    // The parent re-renders on its every-second clock.
+    rerender(
+      <NonWorkSegmentsEditor
+        segments={[]}
+        date={date}
+        now={new Date('2026-01-15T10:00:01')}
+        onChange={onChange}
+      />,
+    );
+    expect((screen.getByLabelText('Minutes') as HTMLInputElement).value).toBe('30');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+    const next = onChange.mock.calls[0]![0] as NonWorkSegment[];
+    expect(next[0]!.minutes).toBe(30);
+    expect(next[0]!.note).toBe('Note');
+  });
 });

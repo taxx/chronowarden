@@ -420,7 +420,6 @@ export function NonWorkSegmentDialog({
   initial,
   busy,
   sliderStep = 5,
-  now,
   onSubmit,
   onDelete,
 }: {
@@ -429,8 +428,6 @@ export function NonWorkSegmentDialog({
   initial: NonWorkSegment | null;
   busy?: boolean;
   sliderStep?: number;
-  /** Clock used for a running segment's elapsed minutes. */
-  now?: Date;
   onSubmit: (values: NonWorkSegmentValues) => void;
   onDelete?: () => void;
 }) {
@@ -440,13 +437,15 @@ export function NonWorkSegmentDialog({
   const [minutes, setMinutes] = useState(0);
   const [note, setNote] = useState('');
 
+  // Initialise only when the dialog opens (or the edited segment changes) —
+  // never on a clock tick, or dragging the slider would snap back.
   useEffect(() => {
     if (!open) return;
     setStartTime(initial?.start ? formatClock(new Date(initial.start)) : '');
     setEndTime(initial?.end ? formatClock(new Date(initial.end)) : '');
-    setMinutes(initial ? segmentMinutes(initial, now) : 0);
+    setMinutes(initial ? segmentMinutes(initial) : 0);
     setNote(initial?.note ?? '');
-  }, [open, initial, now]);
+  }, [open, initial]);
 
   // A timed range drives the slider; a still-running segment keeps it read-only.
   const runningEdit = initial != null && segmentIsRunning(initial) && endTime === '';

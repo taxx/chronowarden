@@ -200,7 +200,6 @@ export function NonWorkSegmentsEditor({
         initial={editingSegment}
         busy={busy}
         sliderStep={sliderStep}
-        now={clock}
         onSubmit={saveSegment}
         onDelete={
           editingSegment

@@ -69,13 +69,18 @@ export function Field({
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-1.5">
+    <div className="relative flex flex-col gap-1.5">
       <Label htmlFor={htmlFor}>{label}</Label>
       {children}
       {hint && !error ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
-      <p aria-live="polite" className="min-h-4 text-xs text-destructive">
-        {error ?? ''}
-      </p>
+      {error ? (
+        <p
+          aria-live="polite"
+          className="absolute left-0 right-0 top-full z-10 leading-4 text-xs text-destructive"
+        >
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

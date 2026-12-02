@@ -55,7 +55,7 @@ export function FormItem({ className, ...props }: ComponentProps<'div'>) {
   const id = useId();
   return (
     <FormItemContext.Provider value={{ id }}>
-      <div className={cn('space-y-1.5', className)} {...props} />
+      <div className={cn('relative flex flex-col gap-1.5', className)} {...props} />
     </FormItemContext.Provider>
   );
 }
@@ -85,16 +85,20 @@ export function FormDescription({ className, ...props }: ComponentProps<'p'>) {
 export function FormMessage({ className, children, ...props }: ComponentProps<'p'>) {
   const { error, formMessageId } = useFormField();
   const body = error ? String(error.message ?? '') : children;
-  // Always render the slot (even empty) so showing/hiding an error never
-  // reflows the layout around it.
+  if (!body) return null;
+  // Overlay the gap below the field instead of taking up layout space, so an
+  // error appearing never reflows the form around it.
   return (
     <p
       id={formMessageId}
       aria-live="polite"
-      className={cn('min-h-4 text-xs text-destructive', className)}
+      className={cn(
+        'absolute left-0 right-0 top-full z-10 leading-4 text-xs text-destructive',
+        className,
+      )}
       {...props}
     >
-      {body ?? ''}
+      {body}
     </p>
   );
 }
