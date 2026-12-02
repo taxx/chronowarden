@@ -1,4 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -61,7 +62,15 @@ function makeSchema(t: (key: string) => string) {
     morningProductiveCommuteMinutes: z.string().regex(NUM_RE, t('Enter a number')),
     eveningOverheadMinutes: z.string().regex(NUM_RE, t('Enter a number')),
     eveningProductiveCommuteMinutes: z.string().regex(NUM_RE, t('Enter a number')),
-  });
+  })
+    .refine((values) => values.endTime === '' || values.endTime >= values.startTime, {
+      path: ['endTime'],
+      message: t('End time must be after start time'),
+    })
+    .refine((values) => values.endTime !== '' || values.date === toDateStr(new Date()), {
+      path: ['endTime'],
+      message: t('Enter an end time'),
+    });
 }
 
 type FormSchema = ReturnType<typeof makeSchema>;
@@ -86,6 +95,7 @@ export function DayDialog({
   presets = [],
   sliderStep = 5,
   onSubmit,
+  onDelete,
 }: {
   open: boolean;
   onClose: () => void;
@@ -97,6 +107,8 @@ export function DayDialog({
   presets?: TravelPreset[];
   sliderStep?: number;
   onSubmit: (values: DayFormValues) => void | Promise<void>;
+  /** When provided and editing, shows a Delete action (the caller confirms). */
+  onDelete?: () => void;
 }) {
   const t = useT();
 
@@ -201,13 +213,29 @@ export function DayDialog({
       onClose={onClose}
       title={initial ? t('Edit day') : t('Add day')}
       footer={
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>
-            {t('Cancel')}
-          </Button>
-          <Button type="button" onClick={submit} disabled={form.formState.isSubmitting}>
-            {t('Save')}
-          </Button>
+        <div className="flex w-full items-center justify-between gap-2">
+          {onDelete && initial ? (
+            <Button
+              variant="ghost"
+              className="text-destructive"
+              onClick={onDelete}
+              type="button"
+              aria-label={t('Delete day')}
+            >
+              <Trash2 className="h-4 w-4" />
+              {t('Delete')}
+            </Button>
+          ) : (
+            <span />
+          )}
+          <div className="flex gap-2">
+            <Button variant="ghost" onClick={onClose}>
+              {t('Cancel')}
+            </Button>
+            <Button type="button" onClick={submit} disabled={form.formState.isSubmitting}>
+              {t('Save')}
+            </Button>
+          </div>
         </div>
       }
     >
@@ -313,6 +341,7 @@ export function DayDialog({
           <NonWorkSegmentsEditor
             segments={segments}
             date={form.watch('date')}
+            sliderStep={sliderStep}
             onChange={setSegments}
           />
         </div>

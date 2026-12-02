@@ -9,6 +9,7 @@ import {
   Card,
   CardContent,
   CardHeader,
+  ConfirmDialog,
   Tabs,
   Tooltip,
   TooltipContent,
@@ -23,7 +24,7 @@ import { buildTimeBankChart, summarizePeriod, type ChartPeriod } from '../lib/do
 import { isoWeekNumber } from '../lib/domain/work-config';
 import { formatCompactMinutes, formatDurationMinutes, overtimeTextClass } from '../lib/format';
 import { usePreferences, useWorkConfig } from '../queries/settings';
-import { useTimeLogs } from '../queries/time-logs';
+import { useTimeLogs, useDeleteTimeLog } from '../queries/time-logs';
 import { useTravelPresets } from '../queries/travel-presets';
 import { getLastPresetId } from '../services/last-preset';
 import { useToastStore } from '../state/toast';
@@ -57,6 +58,7 @@ export function OverviewPage() {
   const prefsQuery = usePreferences();
   const presetsQuery = useTravelPresets();
   const { saveDay } = useSaveDay();
+  const deleteLog = useDeleteTimeLog();
   const pushToast = useToastStore((state) => state.push);
 
   const [period, setPeriodState] = useState<Period>(() => {
@@ -66,6 +68,7 @@ export function OverviewPage() {
   const [showTrend, setShowTrend] = useState(() => localStorage.getItem(TREND_KEY) === 'true');
   const [cursor, setCursor] = useState(() => new Date());
   const [dialog, setDialog] = useState<{ date: string; log: TimeLog | null } | null>(null);
+  const [deleting, setDeleting] = useState<TimeLog | null>(null);
 
   function setPeriod(next: Period) {
     localStorage.setItem(PERIOD_KEY, next);
@@ -408,6 +411,35 @@ export function OverviewPage() {
         presets={presetsQuery.data ?? []}
         sliderStep={prefsQuery.data?.sliderStepMinutes ?? 5}
         onSubmit={submit}
+        onDelete={
+          dialog?.log?.id
+            ? () => {
+                setDeleting(dialog.log!);
+                setDialog(null);
+              }
+            : undefined
+        }
+      />
+
+      <ConfirmDialog
+        open={deleting != null}
+        title={t('Delete day')}
+        description={t('Permanently delete the entry for {date}? This cannot be undone.', {
+          date: deleting?.date ?? '',
+        })}
+        onClose={() => setDeleting(null)}
+        busy={deleteLog.isPending}
+        onConfirm={async () => {
+          if (!deleting?.id) return;
+          try {
+            await deleteLog.mutateAsync(deleting.id);
+            pushToast(t('Saved'), 'success');
+          } catch {
+            pushToast(t('Could not save'), 'error');
+          } finally {
+            setDeleting(null);
+          }
+        }}
       />
     </>
   );

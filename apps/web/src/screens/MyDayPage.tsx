@@ -310,6 +310,7 @@ export function MyDayPage() {
           segments={segments}
           showNonWork={prefs.nonWorkEnabled}
           busy={updateLog.isPending}
+          sliderStep={prefs.sliderStepMinutes}
           onStartLunch={startLunch}
           onStopLunch={stopLunch}
           onStartNonWork={startNonWork}
@@ -365,6 +366,7 @@ export function MyDayPage() {
         <StopDayDialog
           open={dialog === 'stop'}
           onClose={() => setDialog(null)}
+          startTime={today.startTime.slice(0, 5)}
           lunchMinutes={today.lunchMinutes}
           note={today.note ?? ''}
           sliderStep={prefs.sliderStepMinutes}
@@ -442,6 +444,7 @@ function ActiveDayCard({
   segments,
   showNonWork,
   busy,
+  sliderStep,
   onStartLunch,
   onStopLunch,
   onStartNonWork,
@@ -461,6 +464,7 @@ function ActiveDayCard({
   segments: NonWorkSegment[];
   showNonWork: boolean;
   busy?: boolean;
+  sliderStep: number;
   onStartLunch: () => void;
   onStopLunch: () => void;
   onStartNonWork: () => void;
@@ -529,6 +533,7 @@ function ActiveDayCard({
               date={log.date}
               now={now}
               busy={busy}
+              sliderStep={sliderStep}
               onChange={onSegmentsChange}
               onStart={onStartNonWork}
               onStop={onStopNonWork}
@@ -558,7 +563,7 @@ function ActiveDayCard({
           </button>
         </div>
 
-        <div className="mt-5 flex flex-wrap gap-2">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
           <Button variant="outline" onClick={onChangeCommute}>
             <Route className="h-4 w-4" />
             {t('Change commute pattern')}

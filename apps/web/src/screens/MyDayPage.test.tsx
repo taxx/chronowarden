@@ -47,7 +47,7 @@ const mocked = {
 const baseLog: TimeLog = {
   id: 'log-1',
   date: '2026-01-15',
-  startTime: '08:00:00',
+  startTime: '00:00:00',
   expectedMinutes: 480,
   lunchMinutes: 0,
   nonWorkMinutes: 0,
@@ -132,7 +132,7 @@ describe('MyDayPage', () => {
     render(<MyDayPage />);
 
     expect(screen.getByText('Leave time')).toBeTruthy();
-    expect(screen.getByText('16:00')).toBeTruthy();
+    expect(screen.getByText('08:00')).toBeTruthy();
 
     await userEvent.click(screen.getByRole('button', { name: 'Stop Day' }));
     const buttons = await screen.findAllByRole('button', { name: 'Stop Day' });

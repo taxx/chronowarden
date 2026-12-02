@@ -45,4 +45,38 @@ describe('DayDialog non-work segments', () => {
     expect(values.nonWorkSegments).toHaveLength(1);
     expect(values.nonWorkSegments[0]!.note).toBe('Bank');
   });
+
+  test('requires an end time for a past day', async () => {
+    const onSubmit = vi.fn();
+    render(
+      <DayDialog
+        open
+        onClose={() => {}}
+        initial={{ ...initial, date: '2020-01-01', endTime: null }}
+        defaultExpectedMinutes={480}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.getByText('Enter an end time')).toBeTruthy());
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  test('rejects an end time before the start time', async () => {
+    const onSubmit = vi.fn();
+    render(
+      <DayDialog
+        open
+        onClose={() => {}}
+        initial={{ ...initial, startTime: '16:00:00', endTime: '08:00:00' }}
+        defaultExpectedMinutes={480}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.getByText('End time must be after start time')).toBeTruthy());
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
 });

@@ -268,17 +268,23 @@ export interface StopDayValues {
   note: string;
 }
 
-function makeStopSchema(t: (key: string) => string) {
-  return z.object({
-    endTime: z.string().min(1, t('Required')),
-    lunchMinutes: numberField(t),
-    note: z.string(),
-  });
+function makeStopSchema(t: (key: string) => string, startTime: string) {
+  return z
+    .object({
+      endTime: z.string().min(1, t('Required')),
+      lunchMinutes: numberField(t),
+      note: z.string(),
+    })
+    .refine((values) => values.endTime >= startTime, {
+      path: ['endTime'],
+      message: t('End time must be after start time'),
+    });
 }
 
 export function StopDayDialog({
   open,
   onClose,
+  startTime,
   lunchMinutes,
   note,
   busy,
@@ -287,6 +293,8 @@ export function StopDayDialog({
 }: {
   open: boolean;
   onClose: () => void;
+  /** "HH:MM" of the day's start time. */
+  startTime: string;
   lunchMinutes: number;
   note: string;
   busy?: boolean;
@@ -295,7 +303,7 @@ export function StopDayDialog({
 }) {
   const t = useT();
   const form = useForm<z.infer<ReturnType<typeof makeStopSchema>>>({
-    resolver: zodResolver(makeStopSchema(t)),
+    resolver: zodResolver(makeStopSchema(t, startTime)),
     defaultValues: {
       endTime: '16:00',
       lunchMinutes: String(lunchMinutes),
@@ -428,6 +436,7 @@ export function NonWorkSegmentDialog({
   }, [open, initial]);
 
   const timed = startTime !== '';
+  const invalidRange = startTime !== '' && endTime !== '' && endTime < startTime;
   const submit = () =>
     onSubmit({
       startTime,
@@ -455,7 +464,7 @@ export function NonWorkSegmentDialog({
             <Button variant="ghost" onClick={onClose}>
               {t('Cancel')}
             </Button>
-            <Button onClick={submit} disabled={busy}>
+            <Button onClick={submit} disabled={busy || invalidRange}>
               {t('Save')}
             </Button>
           </div>
@@ -471,6 +480,11 @@ export function NonWorkSegmentDialog({
           {t('End time')}
           <TimePicker value={endTime} onChange={setEndTime} placeholder={t('Still running')} />
         </label>
+        {invalidRange ? (
+          <p className="text-xs text-destructive sm:col-span-2">
+            {t('End time must be after start time')}
+          </p>
+        ) : null}
         {!timed ? (
           <label className="grid gap-1.5 text-sm font-medium">
             {t('Minutes')}

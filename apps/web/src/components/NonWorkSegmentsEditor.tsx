@@ -1,17 +1,23 @@
 import { useState } from 'react';
-import { Briefcase, NotebookPen, Pencil, Play, Plus, Square, Trash2 } from 'lucide-react';
+import { Briefcase, Clock, NotebookPen, Pencil, Play, Plus, Square, Trash2 } from 'lucide-react';
 
 import { useT } from '../i18n';
 import { formatClock } from '../lib/date';
 import {
   combineDateAndTime,
+  manualNonWorkSegment,
   newNonWorkSegmentId,
   segmentIsRunning,
   segmentMinutes,
   type NonWorkSegment,
 } from '../lib/domain/time-log';
 import { formatDurationMinutes } from '../lib/format';
-import { NonWorkSegmentDialog, NoteDialog, type NonWorkSegmentValues } from './day-dialogs';
+import {
+  MinutesDialog,
+  NonWorkSegmentDialog,
+  NoteDialog,
+  type NonWorkSegmentValues,
+} from './day-dialogs';
 import { Button, ConfirmDialog } from './ui';
 
 /**
@@ -28,6 +34,7 @@ export function NonWorkSegmentsEditor({
   busy,
   onStart,
   onStop,
+  sliderStep = 5,
   testId = 'non-work-section',
 }: {
   segments: NonWorkSegment[];
@@ -40,12 +47,14 @@ export function NonWorkSegmentsEditor({
   /** When provided, renders the real-time Start/Stop controls (My Day). */
   onStart?: () => void;
   onStop?: () => void;
+  sliderStep?: number;
   testId?: string;
 }) {
   const t = useT();
   const [editing, setEditing] = useState<{ id: string | null } | null>(null);
   const [noteId, setNoteId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [addMinutesOpen, setAddMinutesOpen] = useState(false);
   const clock = now ?? new Date();
 
   const running = segments.some(segmentIsRunning);
@@ -171,16 +180,34 @@ export function NonWorkSegmentsEditor({
             </Button>
           )
         ) : null}
-        <Button
-          size="sm"
-          variant="ghost"
-          type="button"
-          onClick={() => setEditing({ id: null })}
-        >
+        <Button size="sm" variant="ghost" type="button" onClick={() => setEditing({ id: null })}>
           <Plus className="h-3 w-3" />
           {t('Add segment')}
         </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          type="button"
+          onClick={() => setAddMinutesOpen(true)}
+        >
+          <Clock className="h-3 w-3" />
+          {t('Add time')}
+        </Button>
       </div>
+
+      <MinutesDialog
+        open={addMinutesOpen}
+        onClose={() => setAddMinutesOpen(false)}
+        title={t('Add non-working time')}
+        value={0}
+        max={240}
+        step={sliderStep}
+        onSave={(minutes) => {
+          setAddMinutesOpen(false);
+          if (minutes <= 0) return;
+          onChange([...segments, manualNonWorkSegment(minutes)]);
+        }}
+      />
 
       <NonWorkSegmentDialog
         open={editing != null}

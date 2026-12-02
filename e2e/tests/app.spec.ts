@@ -206,6 +206,27 @@ test.describe.serial('ChronoWarden web', () => {
     await page.getByRole('dialog').first().getByRole('button', { name: 'Cancel' }).click();
   });
 
+  test('deletes a day from the Overview dialog', async ({ page }) => {
+    await page.goto('/');
+    await signIn(page);
+    await page.getByRole('link', { name: 'Overview' }).click();
+    await page.getByRole('tab', { name: 'Month' }).click();
+
+    // The History test created a day on the 15th of this month.
+    await page.getByRole('button', { name: /^15\b/ }).first().click();
+    const dayDialog = page.getByRole('dialog').first();
+    await dayDialog.getByRole('button', { name: 'Delete day' }).click();
+
+    const confirm = page.getByRole('dialog').last();
+    await confirm.getByRole('button', { name: 'Delete' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // The 15th is empty again — opening it offers Add, not Delete.
+    await page.getByRole('button', { name: /^15\b/ }).first().click();
+    await expect(page.getByRole('dialog').first().getByRole('button', { name: 'Delete day' })).toHaveCount(0);
+    await page.getByRole('dialog').first().getByRole('button', { name: 'Cancel' }).click();
+  });
+
   test('transit page renders its station settings', async ({ page }) => {
     await page.goto('/');
     await signIn(page);

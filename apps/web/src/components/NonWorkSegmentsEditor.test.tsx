@@ -104,4 +104,11 @@ describe('NonWorkSegmentsEditor', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Start' }));
     expect(onStart).toHaveBeenCalledTimes(1);
   });
+
+  test('opens the quick "Add time" slider', async () => {
+    render(<NonWorkSegmentsEditor segments={[]} date={date} onChange={() => {}} />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add time' }));
+    expect(screen.getByText('Add non-working time')).toBeTruthy();
+  });
 });
