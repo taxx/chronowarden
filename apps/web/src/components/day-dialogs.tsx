@@ -236,6 +236,7 @@ export function StartDayDialog({
             control={form.control}
             name="flexMinutes"
             label={t('Banked time to withdraw')}
+            max={480}
             step={sliderStep}
           />
           <div className="sm:col-span-2">

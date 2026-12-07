@@ -391,7 +391,7 @@ export function MyDayPage() {
             onClose={() => setDialog(null)}
             title={t('Banked time to withdraw')}
             value={today.flexMinutes}
-            max={240}
+            max={480}
             step={prefs.sliderStepMinutes}
             onSave={(minutes) => void run(() => patch({ flex_minutes: minutes }), t('Saved'))}
           />

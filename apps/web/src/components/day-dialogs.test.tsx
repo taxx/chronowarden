@@ -59,6 +59,12 @@ describe('StartDayDialog', () => {
     expect(screen.getByText(/Total: 20 min commute/)).toBeTruthy();
   });
 
+  test('allows withdrawing up to 8 hours of banked time', () => {
+    renderStart('p1');
+    const slider = screen.getByLabelText('Banked time to withdraw') as HTMLInputElement;
+    expect(slider.max).toBe('480');
+  });
+
   test('hides the breakdown for a zero-commute preset', () => {
     render(
       <StartDayDialog
