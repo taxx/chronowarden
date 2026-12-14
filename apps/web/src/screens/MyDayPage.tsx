@@ -412,6 +412,7 @@ export function MyDayPage() {
             onClose={() => setDialog(null)}
             initial={today}
             defaultExpectedMinutes={expectedToday}
+            sliderStep={prefs.sliderStepMinutes}
             onSubmit={editDay}
           />
           <ConfirmDialog

@@ -145,6 +145,28 @@ describe('MyDayPage', () => {
     expect(typeof call.fields['overtime_minutes']).toBe('number');
   });
 
+  test('applies the configured slider step when editing a completed day', async () => {
+    mocked.usePreferences.mockReturnValue({
+      data: {
+        showWeekends: true,
+        nonWorkEnabled: true,
+        defaultFlexMinutes: 0,
+        defaultLunchMinutes: 0,
+        sliderStepMinutes: 15,
+      },
+    } as never);
+    mocked.useTodayLog.mockReturnValue({
+      data: { ...baseLog, endTime: '16:00:00', overtimeMinutes: 0 },
+      isLoading: false,
+    } as never);
+
+    render(<MyDayPage />);
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+
+    const lunch = await screen.findByLabelText('Lunch minutes');
+    expect((lunch as HTMLInputElement).step).toBe('15');
+  });
+
   test('shows the time bank total from all logs', () => {
     mocked.useTodayLog.mockReturnValue({ data: baseLog, isLoading: false } as never);
     mocked.useTimeLogs.mockReturnValue({

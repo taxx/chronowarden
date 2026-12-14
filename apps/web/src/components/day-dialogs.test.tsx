@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 
 import type { TravelPreset } from '../lib/domain/travel-preset';
-import { StartDayDialog } from './day-dialogs';
+import { StartDayDialog, StopDayDialog } from './day-dialogs';
 
 const base = {
   morningProductiveCommuteMinutes: 0,
@@ -89,5 +89,23 @@ describe('StartDayDialog', () => {
       />,
     );
     expect(screen.queryByText('Commute breakdown')).toBeNull();
+  });
+});
+
+describe('StopDayDialog', () => {
+  test('applies the configured slider step to the lunch slider', () => {
+    render(
+      <StopDayDialog
+        open
+        onClose={() => {}}
+        startTime="08:00"
+        lunchMinutes={30}
+        note=""
+        sliderStep={15}
+        onSubmit={() => {}}
+      />,
+    );
+    const lunch = screen.getByLabelText('Lunch minutes') as HTMLInputElement;
+    expect(lunch.step).toBe('15');
   });
 });
