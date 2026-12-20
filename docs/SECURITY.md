@@ -97,11 +97,16 @@ metadata it cannot unwrap. See [`ENCRYPTION.md`](ENCRYPTION.md).
 
 ## Transport & deployment
 
-- TLS terminates at the host reverse proxy; the compose stack publishes only
-  the nginx front door port. Postgres/API/web are not exposed on the host.
+- TLS terminates at pfSense HAProxy, which deletes client-supplied forwarding
+  headers and overwrites `X-Forwarded-For`/`X-Real-IP` from `%[src]`. nginx
+  trusts only pfSense for `realip`, overwrites both headers with the resolved
+  client IP, and serves the API/web containers behind it.
+- The compose stack publishes only the nginx front door port `8981`; Postgres,
+  API and web containers are not exposed on the host.
 - `CORS_ORIGIN` may only be a concrete origin; wildcards are rejected.
-- Containers should be kept updated and ideally run non-root with a read-only
-  root filesystem and `no-new-privileges` (see follow-ups).
+- Containers should be kept updated and preferably run non-root with a
+  read-only root filesystem, `cap_drop: [ALL]` and `no-new-privileges` (see
+  hardening backlog below).
 
 ## Follow-ups / known gaps
 
@@ -115,10 +120,29 @@ metadata it cannot unwrap. See [`ENCRYPTION.md`](ENCRYPTION.md).
 - **Backups at rest** are unencrypted (`pg_dump` + gzip). They contain emails,
   Argon2 hashes and ciphertext. Restrict host permissions and consider
   encrypting archives.
-- **Container hardening**: pin base images by digest and run non-root.
-- **Audit logging** of failed logins and admin mutations is not yet implemented.
-- The SSE `?token=` fallback can appear in proxy access logs; prefer the cookie
-  (the web client always does).
+- **Container hardening backlog (#12):**
+  - **12a** — direct LAN access to port `8981` is **accepted / left as is**;
+    nginx `realip` trusts only pfSense `192.168.1.1`, so direct LAN clients
+    cannot spoof forwarded headers (upstream headers are overwritten with
+    `$remote_addr`). TLS/HAProxy bypass exposure is an accepted trade-off.
+  - **12b** — runtime hardening: non-root API/backup users, non-root backup
+    scheduler, `cap_drop: [ALL]`, `no-new-privileges`, read-only rootfs + tmpfs,
+    resource limits and Docker log rotation; Postgres limits first, capability
+    and read-only changes tested separately.
+  - **12c** — pin base images by digest, automate digest/dependency updates,
+    and run image/dependency audits (`docker scout`/`trivy`, `npm audit
+    --omit=dev`, `bun audit`) with a monthly + critical-CVE update policy.
+  - **12d** — dedicated least-privilege backup DB role, encrypted backup
+    archives at rest, `0700` backup directory owned by the backup UID, restore
+    drills, and secrets moved out of plain environment variables where
+    practical.
+- **Audit logging** of failed logins and admin mutations is not yet implemented
+  (**13d**); now that real client IPs are available, log outcomes with IP/user
+  id but never passwords, tokens or ciphertext.
+- **SSE hardening backlog (#13):** remove the `?token=` fallback or gate it
+  behind an explicit compatibility flag (**13a**); add a per-IP stream cap /
+  handshake rate limit (**13b**). The web client always uses cookies.
+- **Unencrypted backups at rest (#13c)** are tracked with **12d**.
 
 ## Verification
 
