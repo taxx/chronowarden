@@ -300,6 +300,7 @@ Template: `.env.example`.
 | `WEB_PORT` | host port for the front door (default 8981) |
 | `CRON_SCHEDULE` / `RETENTION_DAYS` / `BACKUP_VOLUME` | backup tuning |
 | `CORS_ORIGIN` | optional concrete origin; only needed when the client is served from a different origin |
+| `PUBLIC_ORIGIN` | optional browser-facing origin; enforces an exact Origin allowlist on cookie-auth mutations (recommended in production, e.g. `https://chronowarden.slumpen.com`) |
 
 The client needs no secrets: it calls `/api/v1` on the same origin. The Vite dev
 server proxies `/api` to the API.
@@ -362,7 +363,7 @@ npm install
 npm run dev            # http://localhost:5173
 ```
 
-Set `CORS_ORIGIN` on the API only if you bypass the Vite proxy.
+Set `CORS_ORIGIN` on the API only if you bypass the Vite proxy. Set `PUBLIC_ORIGIN` in production so mutation requests must match the public origin.
 
 ---
 
