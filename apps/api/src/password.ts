@@ -21,10 +21,22 @@ export async function verifyPassword(hash: string, password: string): Promise<bo
   }
 }
 
+/** Minimum/maximum accepted password lengths (in UTF-16 code units). */
+export const MIN_PASSWORD_LENGTH = 10;
+export const MAX_PASSWORD_LENGTH = 1024;
+
 /** Returns a validation error message, or `null` when the password is acceptable. */
 export function validatePasswordStrength(password: unknown): string | null {
-  if (typeof password !== 'string' || password.length < 10) {
-    return 'Password must be at least 10 characters long';
+  if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
+    return `Password must be at least ${MIN_PASSWORD_LENGTH} characters long`;
+  }
+  if (password.length > MAX_PASSWORD_LENGTH) {
+    return `Password must be at most ${MAX_PASSWORD_LENGTH} characters long`;
   }
   return null;
+}
+
+/** Whether a value is a string short enough to hand to the KDF safely. */
+export function isPasswordWithinMax(password: unknown): password is string {
+  return typeof password === 'string' && password.length <= MAX_PASSWORD_LENGTH;
 }

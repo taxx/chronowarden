@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { authApi } from '../api/auth';
 import { ApiError } from '../api/client';
 import { settingsApi } from '../api/settings';
-import type { User } from '../api/types';
+import type { SettingsRow, User } from '../api/types';
 import {
   KEK_ITERATIONS,
   base64ToBytes,
@@ -20,19 +20,57 @@ import {
   wrapDekWithPassphrase,
 } from '../lib/crypto';
 
-const DEK_STORAGE_KEY = 'cw_dek';
+const LEGACY_DEK_STORAGE_KEY = 'cw_dek';
+const DEK_STORAGE_PREFIX = 'cw_dek:';
 
-function cacheDek(dek: Uint8Array): void {
-  localStorage.setItem(DEK_STORAGE_KEY, bytesToBase64(dek));
+/** Per-user storage key, so one browser account can never read another's DEK. */
+function dekStorageKey(userId: string): string {
+  return `${DEK_STORAGE_PREFIX}${userId}`;
 }
 
-function loadCachedDek(): Uint8Array | null {
-  const value = localStorage.getItem(DEK_STORAGE_KEY);
+function cacheDek(userId: string, dek: Uint8Array): void {
+  localStorage.setItem(dekStorageKey(userId), bytesToBase64(dek));
+  // The legacy unbound key has been migrated to the per-user key.
+  localStorage.removeItem(LEGACY_DEK_STORAGE_KEY);
+}
+
+function loadCachedDek(userId: string): Uint8Array | null {
+  const value = localStorage.getItem(dekStorageKey(userId));
   return value ? base64ToBytes(value) : null;
 }
 
-function clearCachedDek(): void {
-  localStorage.removeItem(DEK_STORAGE_KEY);
+function loadLegacyCachedDek(): Uint8Array | null {
+  const value = localStorage.getItem(LEGACY_DEK_STORAGE_KEY);
+  return value ? base64ToBytes(value) : null;
+}
+
+function clearCachedDek(userId: string): void {
+  localStorage.removeItem(dekStorageKey(userId));
+  localStorage.removeItem(LEGACY_DEK_STORAGE_KEY);
+}
+
+function listDekStorageKeys(): string[] {
+  const keys: string[] = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key && (key === LEGACY_DEK_STORAGE_KEY || key.startsWith(DEK_STORAGE_PREFIX))) {
+      keys.push(key);
+    }
+  }
+  return keys;
+}
+
+/** Remove cached DEKs for every account on this browser. */
+function clearAllCachedDeks(): void {
+  for (const key of listDekStorageKeys()) localStorage.removeItem(key);
+}
+
+/** Remove cached DEKs that do not belong to the signed-in account. */
+function clearOtherCachedDeks(userId: string): void {
+  const keep = dekStorageKey(userId);
+  for (const key of listDekStorageKeys()) {
+    if (key !== keep) localStorage.removeItem(key);
+  }
 }
 
 export type AuthStatus = 'loading' | 'unauthenticated' | 'needs-passphrase' | 'ready';
@@ -82,18 +120,72 @@ function messageOf(error: unknown): string {
   return String(error);
 }
 
-/** Detect whether an envelope exists and, failing a cached DEK, require unlock. */
-async function detectEnvelope(): Promise<Pick<AuthState, 'status' | 'dek'>> {
-  const cached = loadCachedDek();
-  if (cached) return { status: 'ready', dek: cached };
+/** Whether a candidate DEK actually unlocks the account's stored settings. */
+async function dekMatchesSettings(
+  dek: Uint8Array,
+  settings: SettingsRow | null,
+): Promise<boolean> {
+  if (!settings) return false;
+  if (settings.encrypted_data) {
+    try {
+      await decryptString(settings.encrypted_data, dek);
+      return true;
+    } catch {
+      // Try the recovery hash below (covers accounts with no settings payload yet).
+    }
+  }
+  if (settings.recovery_hash) {
+    try {
+      return (await hashRecoveryPhrase(dekToMnemonic(dek))) === settings.recovery_hash;
+    } catch {
+      return false;
+    }
+  }
+  // No ciphertext or hash to verify against; accept only when there is no envelope.
+  return !settings.encrypted_dek;
+}
 
+/**
+ * Detect whether an envelope exists and resolve a cached DEK.
+ *
+ * Cached DEKs are per-user and verified against the account's settings before
+ * use. The legacy unbound `cw_dek` key is migrated once, but only when it can
+ * be proven to belong to the authenticated account (decrypts settings or
+ * matches the recovery hash) — this avoids reusing another user's key on a
+ * shared browser.
+ */
+async function detectEnvelope(userId: string): Promise<Pick<AuthState, 'status' | 'dek'>> {
   const settings = await settingsApi.get();
-  if (settings?.encrypted_dek) return { status: 'needs-passphrase', dek: null };
+  const cached = loadCachedDek(userId);
+  if (cached) {
+    if (await dekMatchesSettings(cached, settings)) {
+      localStorage.removeItem(LEGACY_DEK_STORAGE_KEY);
+      return { status: 'ready', dek: cached };
+    }
+    clearCachedDek(userId);
+  }
+
+  if (settings?.encrypted_dek) {
+    const legacy = loadLegacyCachedDek();
+    if (legacy) {
+      if (await dekMatchesSettings(legacy, settings)) {
+        cacheDek(userId, legacy);
+        return { status: 'ready', dek: legacy };
+      }
+      localStorage.removeItem(LEGACY_DEK_STORAGE_KEY);
+    }
+    return { status: 'needs-passphrase', dek: null };
+  }
+
   // No envelope yet — treat as unlocked with no data (legacy migration is retired).
+  localStorage.removeItem(LEGACY_DEK_STORAGE_KEY);
   return { status: 'ready', dek: null };
 }
 
-async function createEnvelope(passphrase: string): Promise<{ dek: Uint8Array; phrase: string }> {
+async function createEnvelope(
+  userId: string,
+  passphrase: string,
+): Promise<{ dek: Uint8Array; phrase: string }> {
   const salt = generateSalt();
   const kek = await deriveMasterKey(passphrase, salt);
   const dek = generateDek();
@@ -108,7 +200,7 @@ async function createEnvelope(passphrase: string): Promise<{ dek: Uint8Array; ph
     recovery_hash: recoveryHash,
   });
 
-  cacheDek(dek);
+  cacheDek(userId, dek);
   return { dek, phrase };
 }
 
@@ -157,10 +249,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       const user = await authApi.me();
       set({ user });
-      const { status, dek } = await detectEnvelope();
+      const { status, dek } = await detectEnvelope(user.id);
       set({ status, dek });
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
+        // A lost session must not leave decrypted key material behind.
+        clearAllCachedDeks();
         let hasUsers = true;
         try {
           hasUsers = (await authApi.state()).has_users;
@@ -178,7 +272,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ error: null });
     try {
       const { user } = await authApi.setup({ email, password, fullName });
-      const { dek, phrase } = await createEnvelope(encryptionPassphrase);
+      clearOtherCachedDeks(user.id);
+      const { dek, phrase } = await createEnvelope(user.id, encryptionPassphrase);
       set({ user, dek, status: 'ready', pendingRecoveryPhrase: phrase });
     } catch (error) {
       set({ error: messageOf(error) });
@@ -190,7 +285,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ error: null });
     try {
       const { user } = await authApi.register({ email, password, fullName, inviteToken });
-      const { dek, phrase } = await createEnvelope(encryptionPassphrase);
+      clearOtherCachedDeks(user.id);
+      const { dek, phrase } = await createEnvelope(user.id, encryptionPassphrase);
       set({ user, dek, status: 'ready', pendingRecoveryPhrase: phrase });
     } catch (error) {
       set({ error: messageOf(error) });
@@ -203,7 +299,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       const { user } = await authApi.login({ email, password });
       set({ user });
-      const { status, dek } = await detectEnvelope();
+      // Drop stale DEKs from any previously signed-in account on this browser.
+      clearOtherCachedDeks(user.id);
+      const { status, dek } = await detectEnvelope(user.id);
       set({ status, dek });
     } catch (error) {
       set({ error: messageOf(error) });
@@ -214,6 +312,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   unlock: async (passphrase) => {
     set({ error: null });
     try {
+      const userId = get().user?.id;
+      if (!userId) throw new Error('Not signed in');
       const settings = await settingsApi.get();
       if (!settings?.encrypted_dek || !settings.kek_salt) {
         throw new Error('No encryption envelope found');
@@ -224,7 +324,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         settings.kek_iterations ?? KEK_ITERATIONS,
       );
       const dek = await unwrapDek(settings.encrypted_dek, kek);
-      cacheDek(dek);
+      cacheDek(userId, dek);
       // Migrate the stored recovery hash to the official BIP39 phrase.
       await storeOfficialRecoveryHash(dek).catch(() => {});
       set({ status: 'ready', dek });
@@ -256,11 +356,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   recoverWithPhrase: async (phrase) => {
     set({ error: null });
     try {
+      const userId = get().user?.id;
+      if (!userId) throw new Error('Not signed in');
       const dek = mnemonicToDek(phrase);
       if (!(await verifyDekByDecrypt(dek))) {
         throw new Error('Recovery phrase is incorrect');
       }
-      cacheDek(dek);
+      cacheDek(userId, dek);
       await storeOfficialRecoveryHash(dek).catch(() => {});
       set({ status: 'ready', dek });
     } catch (error) {
@@ -272,6 +374,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   recoverAndSetPassphrase: async (phrase, newPassphrase) => {
     set({ error: null });
     try {
+      const userId = get().user?.id;
+      if (!userId) throw new Error('Not signed in');
       const dek = mnemonicToDek(phrase);
       if (!(await verifyDekByDecrypt(dek))) {
         throw new Error('Recovery phrase is incorrect');
@@ -284,7 +388,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         kek_iterations: wrap.iterations,
         recovery_hash: await hashRecoveryPhrase(dekToMnemonic(dek)),
       });
-      cacheDek(dek);
+      cacheDek(userId, dek);
       set({ status: 'ready', dek });
     } catch (error) {
       set({ error: messageOf(error) });
@@ -305,7 +409,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch {
       // best effort — clear locally regardless
     }
-    clearCachedDek();
+    clearAllCachedDeks();
     set({
       status: 'unauthenticated',
       user: null,
@@ -318,7 +422,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   onBackupRestored: () => {
     // The restored envelope carries a different DEK, so forget the current one
     // and ask for the passphrase that belongs to the backup.
-    clearCachedDek();
+    clearAllCachedDeks();
     set({ status: 'needs-passphrase', dek: null, error: null });
   },
 

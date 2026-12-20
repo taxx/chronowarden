@@ -1,11 +1,10 @@
 import { Hono } from 'hono';
-import { deleteCookie, setCookie } from 'hono/cookie';
 import type { AppEnv } from '../auth.ts';
-import { SESSION_COOKIE, requireAuth, sessionCookieOptions, tokenFromRequest } from '../auth.ts';
+import { clearSessionCookie, requireAuth, setSessionCookie, tokenFromRequest } from '../auth.ts';
 import { config } from '../config.ts';
 import { sql } from '../db.ts';
 import { ApiError } from '../errors.ts';
-import { hashPassword, validatePasswordStrength, verifyPassword } from '../password.ts';
+import { MAX_PASSWORD_LENGTH, hashPassword, isPasswordWithinMax, validatePasswordStrength, verifyPassword } from '../password.ts';
 import { consume, peek, clear, rateLimit, rateLimited } from '../rate-limit.ts';
 import { generateToken, hashToken } from '../tokens.ts';
 import {
@@ -90,7 +89,7 @@ authRoutes.post(
     });
 
     const token = await issueSession(user.id);
-    setCookie(c, SESSION_COOKIE, token, sessionCookieOptions());
+    setSessionCookie(c, token);
     return c.json({ token, user }, 201);
   },
 );
@@ -139,7 +138,7 @@ authRoutes.post(
     });
 
     const token = await issueSession(user.id);
-    setCookie(c, SESSION_COOKIE, token, sessionCookieOptions());
+    setSessionCookie(c, token);
     return c.json({ token, user }, 201);
   },
 );
@@ -155,6 +154,13 @@ authRoutes.post(
     const throttled = peek('login-account', email, LOGIN_ACCOUNT_RULE);
     if (!throttled.allowed) return rateLimited(c, throttled.retryAfterSeconds);
 
+    const password = typeof input.password === 'string' ? input.password : '';
+    if (password.length > MAX_PASSWORD_LENGTH) {
+      // Reject before touching the KDF: huge inputs must not become an Argon2 DoS.
+      consume('login-account', email, LOGIN_ACCOUNT_RULE);
+      throw ApiError.badRequest('INVALID_CREDENTIALS', 'Invalid email or password');
+    }
+
     const rows = await sql<
       { id: string; status: string; password_hash: string }[]
     >`select id, status, password_hash from users where email = ${email} limit 1`;
@@ -162,7 +168,7 @@ authRoutes.post(
 
     // Always run the KDF: same timing whether or not the account exists.
     const hash = account ? account.password_hash : await dummyPasswordHash();
-    const valid = await verifyPassword(hash, String(input.password ?? ''));
+    const valid = await verifyPassword(hash, password);
     if (!account || !valid) {
       consume('login-account', email, LOGIN_ACCOUNT_RULE);
       throw ApiError.badRequest('INVALID_CREDENTIALS', 'Invalid email or password');
@@ -174,7 +180,7 @@ authRoutes.post(
 
     const users = await sql`select ${sql.unsafe(USER_COLUMNS)} from users where id = ${account.id}`;
     const token = await issueSession(account.id);
-    setCookie(c, SESSION_COOKIE, token, sessionCookieOptions());
+    setSessionCookie(c, token);
     return c.json({ token, user: users[0] });
   },
 );
@@ -185,7 +191,7 @@ authRoutes.post('/auth/logout', requireAuth, async (c) => {
   if (token) {
     await sql`delete from sessions where token_hash = ${hashToken(token)}`;
   }
-  deleteCookie(c, SESSION_COOKIE, { path: '/' });
+  clearSessionCookie(c);
   return c.json({ ok: true });
 });
 
@@ -225,12 +231,26 @@ authRoutes.patch('/me', requireAuth, async (c) => {
  * Changes the authenticated user's password after verifying the current one.
  * Every other session is revoked so a stolen session cannot outlive the change.
  */
+/** Failed password changes allowed per account before throttling. */
+const PASSWORD_CHANGE_RULE = { windowMs: 15 * 60_000, max: 10 };
+
 authRoutes.patch('/me/password', requireAuth, async (c) => {
   const input = await body(c);
   const userId = c.get('user').id;
 
+  const limit = consume('me-password', userId, PASSWORD_CHANGE_RULE);
+  if (!limit.allowed) return rateLimited(c, limit.retryAfterSeconds);
+
+  const currentPassword =
+    typeof input.currentPassword === 'string' && isPasswordWithinMax(input.currentPassword)
+      ? input.currentPassword
+      : null;
+  if (currentPassword === null) {
+    throw ApiError.badRequest('WRONG_PASSWORD', 'Current password is incorrect');
+  }
+
   const rows = await sql<{ password_hash: string }[]>`select password_hash from users where id = ${userId}`;
-  const valid = rows[0] ? await verifyPassword(rows[0].password_hash, String(input.currentPassword ?? '')) : false;
+  const valid = rows[0] ? await verifyPassword(rows[0].password_hash, currentPassword) : false;
   if (!valid) throw ApiError.badRequest('WRONG_PASSWORD', 'Current password is incorrect');
 
   const passwordError = validatePasswordStrength(input.newPassword);

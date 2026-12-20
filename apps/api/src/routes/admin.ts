@@ -5,7 +5,8 @@ import { sql } from '../db.ts';
 import { ApiError } from '../errors.ts';
 import { generateTemporaryPassword, generateToken, hashToken } from '../tokens.ts';
 import { hashPassword } from '../password.ts';
-import { MAX_NAME, normalizeEmail, optionalText } from '../validation.ts';
+import { consume, rateLimited } from '../rate-limit.ts';
+import { MAX_NAME, normalizeEmail, optionalText, requireUuid } from '../validation.ts';
 
 export const adminRoutes = new Hono<AppEnv>();
 
@@ -19,7 +20,7 @@ adminRoutes.get('/admin/users', requireAdmin, async (c) => {
 
 /** Approve / reject / promote a user, or rename them. */
 adminRoutes.patch('/admin/users/:id', requireAdmin, async (c) => {
-  const id = c.req.param('id');
+  const id = requireUuid(c.req.param('id'));
   const input = (await c.req.json().catch(() => ({}))) as Record<string, any>;
 
   const status = input.status as string | undefined;
@@ -78,8 +79,13 @@ adminRoutes.patch('/admin/users/:id', requireAdmin, async (c) => {
  * and revokes the user's existing sessions. The encryption envelope is never
  * touched — the user's passphrase is separate and unchanged.
  */
+const ADMIN_RESET_RULE = { windowMs: 15 * 60_000, max: 20 };
+
 adminRoutes.post('/admin/users/:id/reset-password', requireAdmin, async (c) => {
-  const id = c.req.param('id');
+  const adminId = c.get('user').id;
+  const limit = consume('admin-reset', adminId, ADMIN_RESET_RULE);
+  if (!limit.allowed) return rateLimited(c, limit.retryAfterSeconds);
+  const id = requireUuid(c.req.param('id'));
   const rows = await sql`select id, email from users where id = ${id}`;
   if (rows.length === 0) throw ApiError.notFound('User not found');
 
@@ -95,7 +101,7 @@ adminRoutes.post('/admin/users/:id/reset-password', requireAdmin, async (c) => {
 
 /** Permanently deletes a user; sessions, data and presets cascade. */
 adminRoutes.delete('/admin/users/:id', requireAdmin, async (c) => {
-  const id = c.req.param('id');
+  const id = requireUuid(c.req.param('id'));
   const currentUser = c.get('user');
   if (id === currentUser.id) throw ApiError.badRequest('CANNOT_DELETE_SELF', 'You cannot delete your own account');
   await sql`delete from users where id = ${id}`;
@@ -133,6 +139,7 @@ adminRoutes.post('/admin/invites', requireAdmin, async (c) => {
 });
 
 adminRoutes.delete('/admin/invites/:id', requireAdmin, async (c) => {
-  await sql`delete from invites where id = ${c.req.param('id')}`;
+  const id = requireUuid(c.req.param('id'));
+  await sql`delete from invites where id = ${id}`;
   return c.body(null, 204);
 });

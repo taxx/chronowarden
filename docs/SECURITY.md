@@ -23,9 +23,13 @@ metadata it cannot unwrap. See [`ENCRYPTION.md`](ENCRYPTION.md).
 ## Identity & authorisation
 
 - **Passwords** are hashed with argon2id (19 MiB, 2 iterations) via
-  `Bun.password`; minimum length 10.
+  `Bun.password`; length is 10–1024 characters (overlong inputs are rejected
+  before the KDF).
 - **Sessions** are 256-bit opaque tokens; only their SHA-256 hash is stored.
   The cookie is `httpOnly`, `SameSite=Lax`, `Secure` in production, `path=/`.
+  Production uses the `__Host-cw_session` prefix; the legacy `cw_session`
+  cookie is still accepted and transparently migrated so deploys do not sign
+  users out.
 - **Sliding + absolute expiry** — the sliding TTL (`SESSION_TTL_DAYS`, default
   30) is refreshed at most hourly; a hard cap
   (`SESSION_ABSOLUTE_TTL_DAYS`, default 90) bounds a session's total age.
@@ -37,7 +41,9 @@ metadata it cannot unwrap. See [`ENCRYPTION.md`](ENCRYPTION.md).
 - **Last admin** cannot be demoted or disabled, preventing administrative
   lockout.
 - **Origin guard** rejects cookie-authenticated mutations whose `Origin` does
-  not match the host (defence-in-depth on top of `SameSite=Lax`).
+  not match the expected origin (defence-in-depth on top of `SameSite=Lax`).
+  Set `PUBLIC_ORIGIN` in production for an exact allowlist; without it the
+  same-host fallback is used for zero-config self-hosting/local dev.
 - **Data scoping** — every user-data query filters on the authenticated
   `user_id` in the route layer. There is no RLS because the API is the only DB
   client; cross-user access is covered by integration tests.
@@ -46,6 +52,8 @@ metadata it cannot unwrap. See [`ENCRYPTION.md`](ENCRYPTION.md).
 
 - **API-level fixed-window limiter** (`src/rate-limit.ts`):
   - login: 50/min per client, plus 10 failed attempts / 15 min per account.
+  - password change: 10 attempts / 15 min per account.
+  - admin password reset: 20 / 15 min per admin account.
   - registration: 30/min per client.
   - invite validation: 60/min per client.
   - initial setup: 10/min per client.
@@ -57,18 +65,21 @@ metadata it cannot unwrap. See [`ENCRYPTION.md`](ENCRYPTION.md).
 - **Field lengths** are capped (`encrypted_data`, names, dates, tokens, KDF
   parameters). Dates must be real `YYYY-MM-DD`.
 - **Backup import** is capped at 5 000 rows per table and inserts in chunks.
-- **SL proxy** bounds its cache (500 entries, 30 s TTL), caps path length,
-  rejects control characters and times out upstream calls after 10 s.
+- **SL proxy** bounds its cache (500 entries and 2 MiB total, 30 s TTL), caps
+  upstream responses at 1 MiB, rejects redirects, dot-segment/traversal paths
+  and control characters, and times out upstream calls after 10 s.
 - **SSE streams** are capped at 10 per user and 500 total; a slot is freed as
   soon as the client disconnects (page reload / closed tab).
 - **Expired sessions and stale invites** are pruned at startup and hourly.
 
 ## Client-side
 
-- The DEK is cached in `localStorage` (`cw_dek`) so a reload does not require
-  the passphrase. This is a deliberate trade-off: **any XSS is equivalent to
-  full data compromise**, so the CSP is strict and there is no
-  `dangerouslySetInnerHTML`/`eval` anywhere.
+- The DEK is cached per user in `localStorage` (`cw_dek:<user_id>`) and
+  verified against the user's settings/recovery hash before use, so a reload
+  does not require the passphrase. A legacy unbound `cw_dek` is migrated when
+  it can be proven to belong to the signed-in account. This is a deliberate
+  trade-off: **any XSS is equivalent to full data compromise**, so the CSP is
+  strict and there is no `dangerouslySetInnerHTML`/`eval` anywhere.
 - **CSP** (set by the proxy and exercised by E2E):
   `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
   img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self';

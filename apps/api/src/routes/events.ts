@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import type { AppEnv } from '../auth.ts';
-import { authenticateToken, tokenFromRequest } from '../auth.ts';
+import { authenticateToken, migrateLegacySessionCookie, tokenFromRequest } from '../auth.ts';
 import { addSubscriber, canSubscribe, removeSubscriber } from '../events.ts';
 import { ApiError } from '../errors.ts';
 
@@ -18,8 +18,10 @@ const KEEP_ALIVE_MS = 25_000;
  * proxy access logs, so it should be avoided when a cookie is available.
  */
 eventRoutes.get('/events', async (c) => {
-  const user = await authenticateToken(c.req.query('token') ?? tokenFromRequest(c));
+  const token = c.req.query('token') ?? tokenFromRequest(c);
+  const user = await authenticateToken(token);
   if (!user) throw ApiError.unauthorized();
+  migrateLegacySessionCookie(c, token);
   if (!canSubscribe(user.id)) {
     throw new ApiError(429, 'TOO_MANY_STREAMS', 'Too many open event streams — close one and try again');
   }

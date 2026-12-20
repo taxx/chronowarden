@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mapProductClass, slimTripsResponse } from '../../src/sl.ts';
+import { fetchSl, isAllowedSlPath, mapProductClass, slimTripsResponse } from '../../src/sl.ts';
 
 const sample = {
   systemMessages: [{ message: 'hello' }],
@@ -74,5 +74,56 @@ describe('mapProductClass', () => {
     expect(mapProductClass(5)).toBe('BUS');
     expect(mapProductClass(9)).toBe('FERRY');
     expect(mapProductClass(999)).toBe('OTHER');
+  });
+});
+
+describe('isAllowedSlPath', () => {
+  test('accepts normal Journey Planner v2 paths', () => {
+    expect(isAllowedSlPath('/v2/trips?name_origin=1&calc_number_of_trips=3')).toBe(true);
+    expect(isAllowedSlPath('/v2/stop-finder?name_sf=M%C3%B6rby')).toBe(true);
+  });
+
+  test('rejects other hosts, schemes and traversal attempts', () => {
+    expect(isAllowedSlPath('')).toBe(false);
+    expect(isAllowedSlPath('/v3/trips')).toBe(false);
+    expect(isAllowedSlPath('https://evil.example/v2/trips')).toBe(false);
+    expect(isAllowedSlPath('/v2/../admin')).toBe(false);
+    expect(isAllowedSlPath('/v2/%2e%2e/admin')).toBe(false);
+    expect(isAllowedSlPath('/v2/a%2Fb')).toBe(false);
+    expect(isAllowedSlPath('/v2/a\\b')).toBe(false);
+    expect(isAllowedSlPath('/v2/trips#fragment')).toBe(false);
+    expect(isAllowedSlPath('/v2/' + 'x'.repeat(2_048))).toBe(false);
+  });
+});
+
+describe('fetchSl upstream hardening', () => {
+  test('does not follow redirects and rejects them', async () => {
+    const originalFetch = globalThis.fetch;
+    let redirected: string | undefined;
+    globalThis.fetch = (async (_input: unknown, init?: { redirect?: string }) => {
+      redirected = init?.redirect;
+      return new Response(null, {
+        status: 302,
+        headers: { location: 'https://evil.example/leak' },
+      });
+    }) as unknown as typeof fetch;
+
+    try {
+      await expect(fetchSl('/v2/trips?redirect-test=1')).rejects.toMatchObject({ status: 502 });
+      expect(redirected).toBe('manual');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test('rejects an oversized upstream response', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response('x'.repeat(1024 * 1024 + 1))) as unknown as typeof fetch;
+    try {
+      await expect(fetchSl('/v2/trips?oversized-test=1')).rejects.toMatchObject({ status: 502 });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

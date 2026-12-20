@@ -22,6 +22,7 @@ export const MAX_KEK_ITERATIONS = 10_000_000;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function normalizeEmail(email: unknown): string {
   if (typeof email !== 'string') throw ApiError.badRequest('INVALID_EMAIL', 'Email is required');
@@ -57,6 +58,14 @@ export function requireDate(value: unknown): string {
     throw ApiError.badRequest('INVALID_DATE', 'date must be a real calendar date');
   }
   return date;
+}
+
+/** Canonical UUID path/query parameter (rejects malformed ids before Postgres casts). */
+export function requireUuid(value: unknown, field = 'id'): string {
+  if (typeof value !== 'string' || !UUID_RE.test(value)) {
+    throw ApiError.badRequest('INVALID_ID', `${field} must be a valid id`);
+  }
+  return value;
 }
 
 /** Optional free-text field (e.g. `fullName`); `undefined`/`null` → `null`. */

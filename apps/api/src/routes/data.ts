@@ -14,6 +14,7 @@ import {
   optionalText,
   requireDate,
   requireString,
+  requireUuid,
 } from '../validation.ts';
 
 export const dataRoutes = new Hono<AppEnv>();
@@ -34,7 +35,8 @@ function json(c: { req: { json: () => Promise<unknown> } }): Promise<Record<stri
 
 dataRoutes.get('/time-logs', requireAuth, async (c) => {
   const userId = c.get('user').id;
-  const date = c.req.query('date');
+  const rawDate = c.req.query('date');
+  const date = rawDate === undefined ? undefined : requireDate(rawDate);
 
   const rows = date
     ? await sql`
@@ -51,9 +53,10 @@ dataRoutes.get('/time-logs', requireAuth, async (c) => {
 
 dataRoutes.get('/time-logs/:id', requireAuth, async (c) => {
   const userId = c.get('user').id;
+  const id = requireUuid(c.req.param('id'));
   const rows = await sql`
     select ${sql.unsafe(LOG_COLUMNS)} from time_logs
-    where id = ${c.req.param('id')} and user_id = ${userId}
+    where id = ${id} and user_id = ${userId}
     limit 1
   `;
   if (rows.length === 0) throw ApiError.notFound('Time log not found');
@@ -78,7 +81,7 @@ dataRoutes.post('/time-logs', requireAuth, async (c) => {
 
 dataRoutes.patch('/time-logs/:id', requireAuth, async (c) => {
   const userId = c.get('user').id;
-  const id = c.req.param('id');
+  const id = requireUuid(c.req.param('id'));
   const input = await json(c);
   const encrypted = requireString(input.encrypted_data, 'encrypted_data', MAX_ENCRYPTED);
 
@@ -94,7 +97,7 @@ dataRoutes.patch('/time-logs/:id', requireAuth, async (c) => {
 
 dataRoutes.delete('/time-logs/:id', requireAuth, async (c) => {
   const userId = c.get('user').id;
-  const id = c.req.param('id');
+  const id = requireUuid(c.req.param('id'));
   const rows = await sql`
     delete from time_logs where id = ${id} and user_id = ${userId}
     returning ${sql.unsafe(LOG_COLUMNS)}
@@ -119,9 +122,10 @@ dataRoutes.get('/travel-presets', requireAuth, async (c) => {
 
 dataRoutes.get('/travel-presets/:id', requireAuth, async (c) => {
   const userId = c.get('user').id;
+  const id = requireUuid(c.req.param('id'));
   const rows = await sql`
     select ${sql.unsafe(PRESET_COLUMNS)} from travel_presets
-    where id = ${c.req.param('id')} and user_id = ${userId}
+    where id = ${id} and user_id = ${userId}
     limit 1
   `;
   if (rows.length === 0) throw ApiError.notFound('Travel preset not found');
@@ -146,7 +150,7 @@ dataRoutes.post('/travel-presets', requireAuth, async (c) => {
 
 dataRoutes.patch('/travel-presets/:id', requireAuth, async (c) => {
   const userId = c.get('user').id;
-  const id = c.req.param('id');
+  const id = requireUuid(c.req.param('id'));
   const input = await json(c);
   const name = input.name === undefined ? null : requireString(input.name, 'name', MAX_NAME);
   const encrypted = requireString(input.encrypted_data, 'encrypted_data', MAX_ENCRYPTED);
@@ -165,7 +169,7 @@ dataRoutes.patch('/travel-presets/:id', requireAuth, async (c) => {
 
 dataRoutes.delete('/travel-presets/:id', requireAuth, async (c) => {
   const userId = c.get('user').id;
-  const id = c.req.param('id');
+  const id = requireUuid(c.req.param('id'));
   const rows = await sql`
     delete from travel_presets where id = ${id} and user_id = ${userId}
     returning ${sql.unsafe(PRESET_COLUMNS)}

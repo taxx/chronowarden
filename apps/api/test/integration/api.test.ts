@@ -880,3 +880,86 @@ describe('security hardening', () => {
     expect(sawRateLimit).toBe(true);
   });
 });
+
+
+describe('input validation and auth endpoint hardening', () => {
+  test('malformed ids and dates return 400 instead of a database error', async () => {
+    const user = await makeUser('malformed-input@example.com');
+
+    const badDate = await call<{ error: { code: string } }>(
+      'GET',
+      '/api/v1/time-logs?date=not-a-date',
+      { token: user.token },
+    );
+    expect(badDate.status).toBe(400);
+    expect(badDate.body.error.code).toBe('INVALID_DATE');
+
+    const badLogId = await call<{ error: { code: string } }>(
+      'GET',
+      '/api/v1/time-logs/not-a-uuid',
+      { token: user.token },
+    );
+    expect(badLogId.status).toBe(400);
+    expect(badLogId.body.error.code).toBe('INVALID_ID');
+
+    const badPresetId = await call<{ error: { code: string } }>(
+      'GET',
+      '/api/v1/travel-presets/not-a-uuid',
+      { token: user.token },
+    );
+    expect(badPresetId.status).toBe(400);
+
+    const badAdminId = await call('PATCH', '/api/v1/admin/users/not-a-uuid', {
+      token: adminToken,
+      body: { status: 'approved' },
+    });
+    expect(badAdminId.status).toBe(400);
+
+    const badInviteId = await call('DELETE', '/api/v1/admin/invites/not-a-uuid', {
+      token: adminToken,
+    });
+    expect(badInviteId.status).toBe(400);
+  });
+
+  test('caps password length before the Argon2 KDF', async () => {
+    const tooLong = 'x'.repeat(1025);
+
+    const login = await call<{ error: { code: string } }>('POST', '/api/v1/auth/login', {
+      body: { email: 'admin@example.com', password: tooLong },
+    });
+    expect(login.status).toBe(400);
+    expect(login.body.error.code).toBe('INVALID_CREDENTIALS');
+
+    const user = await makeUser('long-password@example.com');
+
+    const change = await call<{ error: { code: string } }>('PATCH', '/api/v1/me/password', {
+      token: user.token,
+      body: { currentPassword: tooLong, newPassword: 'long-enough-password' },
+    });
+    expect(change.status).toBe(400);
+    expect(change.body.error.code).toBe('WRONG_PASSWORD');
+
+    const newTooLong = await call<{ error: { code: string } }>('PATCH', '/api/v1/me/password', {
+      token: user.token,
+      body: { currentPassword: PASSWORD, newPassword: tooLong },
+    });
+    expect(newTooLong.status).toBe(400);
+    expect(newTooLong.body.error.code).toBe('WEAK_PASSWORD');
+  });
+
+  test('rate limits repeated password-change attempts per account', async () => {
+    const user = await makeUser('password-change-limit@example.com');
+    let sawRateLimit = false;
+    for (let i = 0; i < 12; i++) {
+      const res = await call('PATCH', '/api/v1/me/password', {
+        token: user.token,
+        body: { currentPassword: 'wrong-password', newPassword: 'long-enough-password' },
+      });
+      if (res.status === 429) {
+        sawRateLimit = true;
+        break;
+      }
+    }
+    expect(sawRateLimit).toBe(true);
+  });
+});

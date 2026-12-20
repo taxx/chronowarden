@@ -4,11 +4,9 @@ import { requireAuth } from '../auth.ts';
 import { config } from '../config.ts';
 import { ApiError } from '../errors.ts';
 import { rateLimit } from '../rate-limit.ts';
-import { fetchSl } from '../sl.ts';
+import { fetchSl, isAllowedSlPath } from '../sl.ts';
 
 export const slRoutes = new Hono<AppEnv>();
-
-const MAX_PATH_LENGTH = 2_048;
 
 /**
  * Proxies a Journey Planner path and returns (slimmed) JSON.
@@ -23,13 +21,10 @@ slRoutes.post(
     const input = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
     const path = typeof input.path === 'string' ? input.path : '';
 
-    // Only allow Journey Planner v2 paths — never an arbitrary URL.
-    if (path.length > MAX_PATH_LENGTH || !path.startsWith('/v2/') || path.includes('://')) {
+    // Only allow safe Journey Planner /v2/ paths — never an arbitrary URL or
+    // a path that could normalise/redirect off the trusted upstream host.
+    if (!isAllowedSlPath(path)) {
       throw ApiError.badRequest('INVALID_PATH', 'path must be a Journey Planner /v2/ path');
-    }
-    // Reject control characters/scheme tricks before handing anything upstream.
-    if (/[\u0000-\u001f\u007f]/.test(path)) {
-      throw ApiError.badRequest('INVALID_PATH', 'path contains invalid characters');
     }
 
     try {

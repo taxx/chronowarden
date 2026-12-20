@@ -24,6 +24,15 @@ function hostnameOf(value: string | undefined): string | null {
   }
 }
 
+function originOf(value: string | undefined): string | null {
+  if (!value) return null;
+  try {
+    return new URL(value).origin;
+  } catch {
+    return null;
+  }
+}
+
 // Baseline security headers on every API response (CSP-free JSON stays inert).
 app.use('/api/*', secureHeaders({ xFrameOptions: 'DENY' }));
 
@@ -65,14 +74,26 @@ app.use('/api/*', async (c, next) => {
   if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
     const origin = c.req.header('origin');
     if (origin) {
-      // `Host` may be absent when the app is driven in-process (tests); fall
-      // back to the request URL.
-      const requestHost = hostnameOf(c.req.header('host')) ?? hostnameOf(new URL(c.req.url).host);
-      const originHost = hostnameOf(origin);
-      const allowed =
-        origin === config.corsOrigin ||
-        (originHost !== null && requestHost !== null && originHost === requestHost);
-      if (!allowed) throw new ApiError(403, 'BAD_ORIGIN', 'Cross-origin request rejected');
+      const originValue = originOf(origin);
+      const normalizedOrigin = originValue ?? '';
+      // Prefer an explicit PUBLIC_ORIGIN allowlist. Only when it is not
+      // configured do we fall back to comparing against the Host header (which
+      // is still safe against browser CSRF, but less strict).
+      const allowedByPublicOrigin =
+        config.publicOrigin !== undefined && normalizedOrigin === config.publicOrigin;
+      const allowedByCors = config.corsOrigin !== undefined && normalizedOrigin === config.corsOrigin;
+      let allowedBySameHost = false;
+      if (config.publicOrigin === undefined) {
+        // `Host` may be absent when the app is driven in-process (tests); fall
+        // back to the request URL.
+        const requestHost = hostnameOf(c.req.header('host')) ?? hostnameOf(new URL(c.req.url).host);
+        const originHost = hostnameOf(origin);
+        allowedBySameHost =
+          originHost !== null && requestHost !== null && originHost === requestHost;
+      }
+      if (!allowedByPublicOrigin && !allowedByCors && !allowedBySameHost) {
+        throw new ApiError(403, 'BAD_ORIGIN', 'Cross-origin request rejected');
+      }
     }
   }
   await next();

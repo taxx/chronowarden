@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { hashPassword, validatePasswordStrength, verifyPassword } from '../../src/password.ts';
+import { hashPassword, isPasswordWithinMax, validatePasswordStrength, verifyPassword } from '../../src/password.ts';
 import { generateToken, hashToken } from '../../src/tokens.ts';
 
 describe('password', () => {
@@ -10,10 +10,15 @@ describe('password', () => {
     expect(await verifyPassword(hash, 'wrong password')).toBe(false);
   });
 
-  test('rejects short passwords', () => {
+  test('rejects short and overlong passwords', () => {
     expect(validatePasswordStrength('short')).toBeTruthy();
     expect(validatePasswordStrength('long enough password')).toBeNull();
+    expect(validatePasswordStrength('x'.repeat(1024))).toBeNull();
+    expect(validatePasswordStrength('x'.repeat(1025))).toBeTruthy();
     expect(validatePasswordStrength(undefined)).toBeTruthy();
+    expect(isPasswordWithinMax('x'.repeat(1024))).toBe(true);
+    expect(isPasswordWithinMax('x'.repeat(1025))).toBe(false);
+    expect(isPasswordWithinMax(123)).toBe(false);
   });
 
   test('never throws on a malformed hash', async () => {
