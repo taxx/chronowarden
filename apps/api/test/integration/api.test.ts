@@ -853,7 +853,7 @@ describe('security hardening', () => {
     for (let i = 0; i < 61; i++) {
       const res = await app.request('/api/v1/invites/validate', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-forwarded-for': ip },
+        headers: { 'content-type': 'application/json', 'x-real-ip': ip },
         body: JSON.stringify({ token: 'definitely-not-a-real-token' }),
       });
       lastStatus = res.status;
@@ -869,7 +869,7 @@ describe('security hardening', () => {
     for (let i = 0; i < 13; i++) {
       const res = await app.request('/api/v1/auth/login', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-forwarded-for': ip },
+        headers: { 'content-type': 'application/json', 'x-real-ip': ip },
         body: JSON.stringify({ email, password: 'wrong-password' }),
       });
       if (res.status === 429) {
@@ -945,6 +945,25 @@ describe('input validation and auth endpoint hardening', () => {
     });
     expect(newTooLong.status).toBe(400);
     expect(newTooLong.body.error.code).toBe('WEAK_PASSWORD');
+  });
+
+  test('multi-value X-Forwarded-For headers cannot mint fresh rate-limit buckets', async () => {
+    let sawRateLimit = false;
+    for (let i = 0; i < 70; i++) {
+      const res = await app.request('/api/v1/invites/validate', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-forwarded-for': `${i}.0.0.1, 203.0.113.10`,
+        },
+        body: JSON.stringify({ token: 'definitely-not-a-real-token' }),
+      });
+      if (res.status === 429) {
+        sawRateLimit = true;
+        break;
+      }
+    }
+    expect(sawRateLimit).toBe(true);
   });
 
   test('rate limits repeated password-change attempts per account', async () => {

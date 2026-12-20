@@ -1,4 +1,5 @@
 import type { Context, MiddlewareHandler } from 'hono';
+import { isIP } from 'node:net';
 
 /**
  * Small in-process fixed-window rate limiter.
@@ -29,20 +30,25 @@ function sweep(now: number): void {
 }
 
 /**
- * Best-effort client identifier.
+ * Client identifier for rate limiting.
  *
- * The front door sets `X-Forwarded-For` (client, hop) and `X-Real-IP`. We use
- * the left-most forwarded entry — the real client when the host reverse proxy
- * forwards it. This is spoofable if the proxy only appends, which is why the
- * authenticated/account-scoped limits do the heavy lifting.
+ * nginx resolves the real client IP via `realip` (trusting only the pfSense
+ * HAProxy front door) and overwrites both `X-Real-IP` and `X-Forwarded-For`
+ * with that single validated address before proxying to the API.
+ *
+ * We therefore accept only a single literal IP and never parse comma-separated
+ * lists. Invalid/missing headers fall back to a shared bucket rather than
+ * letting a client mint a fresh key with arbitrary header values.
  */
 export function clientKey(c: Context): string {
-  const forwarded = c.req.header('x-forwarded-for');
-  if (forwarded) {
-    const first = forwarded.split(',')[0]?.trim();
-    if (first) return first;
-  }
-  return c.req.header('x-real-ip')?.trim() || 'local';
+  const realIp = c.req.header('x-real-ip')?.trim();
+  if (realIp && isIP(realIp)) return realIp;
+
+  // Transitional/dev fallback: accept only one literal IP, never a list.
+  const forwarded = c.req.header('x-forwarded-for')?.trim();
+  if (forwarded && !forwarded.includes(',') && isIP(forwarded)) return forwarded;
+
+  return 'local';
 }
 
 export interface RateLimitRule {

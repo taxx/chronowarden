@@ -60,6 +60,11 @@ metadata it cannot unwrap. See [`ENCRYPTION.md`](ENCRYPTION.md).
   - SL proxy: 60/min per client.
 - **nginx front door** has coarse `limit_req` zones as a backstop for auth and
   general API traffic.
+- **Client IP resolution:** pfSense HAProxy strips client-supplied forwarding
+  headers and overwrites `X-Forwarded-For`/`X-Real-IP` from `%[src]`. nginx
+  trusts only pfSense (`set_real_ip_from 192.168.1.1`) and forwards a single
+  resolved client IP. The API accepts only a single validated IP and falls back
+  to a shared `local` bucket for malformed/multi-value headers.
 - **Request bodies** are capped at `MAX_BODY_BYTES` (default 8 MiB) both in
   Hono (`bodyLimit`) and `Bun.serve`; nginx also caps at 10 MB.
 - **Field lengths** are capped (`encrypted_data`, names, dates, tokens, KDF
